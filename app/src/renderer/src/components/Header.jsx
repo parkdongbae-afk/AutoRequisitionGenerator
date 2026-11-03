@@ -1,5 +1,9 @@
 import React from 'react'
 import { useStore } from '../store'
+
+// Chrome 웹 스토어 — 품의캡처 확장 페이지 (2026-11-03: version2 설치 도구 → 웹 스토어 설치로 전환)
+const CAPTURE_CWS_URL = 'https://chromewebstore.google.com/detail/%ED%92%88%EC%9D%98%EC%BA%A1%EC%B2%98/fpnpkeijnljfllphaackehbifcnhknje/reviews?hl=ko&utm_source=ext_sidebar'
+
 export default function Header() {
   const openFolder = useStore(s => s.openFolder)
   const openFiles = useStore(s => s.openFiles)
@@ -7,7 +11,6 @@ export default function Header() {
   const startMapping = useStore(s => s.startMapping)
   const setExtensionModal = useStore(s => s.setExtensionModal)
   const setBookmarkModal = useStore(s => s.setBookmarkModal)
-  const runExtensionV2Flow = useStore(s => s.runExtensionV2Flow)
   const setRulesModal = useStore(s => s.setRulesModal)
   const setSettingsModal = useStore(s => s.setSettingsModal)
   const showRuleAdd = useStore(s => s.showRuleAdd)
@@ -60,8 +63,8 @@ export default function Header() {
         {showExtensionAdd && (
           <button
             className="rounded-lg bg-[#FEF3C7] px-3 py-1.5 text-[12.5px] font-bold text-[#B45309] transition-colors duration-150 hover:bg-[#FDE68A] active:bg-[#FCD34D]"
-            onClick={runExtensionV2Flow}
-            title="확장 프로그램 개발자 모드 및 자동 설치 도구를 바로 실행합니다"
+            onClick={() => window.api.openExternal(CAPTURE_CWS_URL)}
+            title="Chrome 웹 스토어의 품의캡처 페이지를 열어 설치합니다"
           >
             🧩 확장 프로그램 추가
           </button>
