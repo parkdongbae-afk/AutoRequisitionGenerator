@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { rowsFromAiResult, AI_PROVIDER_DEFAULTS } from '../../main/lib/ai-extract.js'
 
 let seq = 1
 const nextRowKey = () => `r${seq++}`
@@ -87,6 +88,68 @@ export const useStore = create((set, get) => ({
   teacherNameModal: false,
   autoSelectTolerance: 0,
   autoSelectInstallStatus: null,
+
+  // [AI 이미지 추출] — 붙여넣은 스크린샷(dataUrl)을 먼저 새 탭으로 즉시 표시하고(2026-11-03 사용자 요구),
+  // AI 결과가 오면 같은 문서의 rows를 채운다. API 키가 없으면 즉시 오류 대화상자로 안내한다.
+  // 진행 중 문서는 aiPending 플래그(탭 ⏳·툴바 칩)로 표시되고, 여러 장을 연속 붙여넣어도 각자 진행된다.
+  async aiExtract(dataUrl) {
+    const s = get()
+    if (s.mapping && !s.mapping.waiting) {
+      window.api.alertBox('매핑 진행 중에는 AI 붙여넣기를 사용할 수 없습니다.\n매핑을 저장하거나 취소한 뒤 다시 시도해 주세요.')
+      return
+    }
+    const cfg = await window.api.getSettings()
+    const provider = (cfg && cfg.aiProvider) || 'gemini'
+    const def = AI_PROVIDER_DEFAULTS[provider] || AI_PROVIDER_DEFAULTS.gemini
+    if (!cfg || !String(cfg[def.keySetting] || '').trim()) {
+      window.api.alertBox(`AI API 키가 저장되어 있지 않습니다 (현재 제공사: ${def.label}).\n\n[⚙ 설정] → "🤖 AI 이미지 추출"에서 API 키를 저장한 뒤 다시 시도해 주세요.`)
+      return
+    }
+    const time = new Date().toTimeString().slice(0, 8)
+    const doc = withKeys({
+      id: `ai-${Date.now()}`,
+      fileName: `AI추출_${time}`,
+      sourceUrl: '',
+      mallName: 'AI 이미지 추출',
+      ruleId: null,
+      ai: true,
+      aiPending: true,
+      image: dataUrl,
+      itemCount: 0,
+      shippingFee: null,
+      rows: []
+    })
+    set(st => ({ docs: [...st.docs, doc], selectedDocId: doc.id }))
+    get().toast('이미지를 받았습니다 — AI 추출 중...', 'info')
+    let res
+    try {
+      const m = String(dataUrl).match(/^data:([^;]+);base64,(.*)$/s) || []
+      res = await window.api.aiExtractImage({ dataBase64: m[2] || '', mime: m[1] || 'image/png' })
+    } catch (e) {
+      res = { error: String((e && e.message) || e) }
+    }
+    // 기다리는 동안 탭을 닫았으면 결과를 반영할 곳이 없다 — 조용히 종료
+    if (!get().docs.some(d => d.id === doc.id)) return
+    if (!res || res.error) {
+      set(st => ({ docs: st.docs.map(d => (d.id === doc.id ? { ...d, aiPending: false } : d)) }))
+      window.api.alertBox(`AI 추출 실패:\n${(res && res.error) || '알 수 없는 오류'}\n\n이미지 탭은 열려 있으니 설정을 고친 뒤 다시 붙여넣어 주세요.`)
+      return
+    }
+    const rows = rowsFromAiResult(res)
+    if (!rows.length) {
+      set(st => ({ docs: st.docs.map(d => (d.id === doc.id ? { ...d, aiPending: false } : d)) }))
+      window.api.alertBox('AI가 화면에서 품목을 찾지 못했습니다.\n주문서/장바구니 화면이 잘 보이는 이미지인지 확인한 뒤 다시 시도해 주세요.')
+      return
+    }
+    const itemCount = rows.filter(r => !r.isShipping).length
+    const shippingFee = rows.filter(r => r.isShipping).reduce((n, r) => n + r.roundedPrice, 0)
+    set(st => ({
+      docs: st.docs.map(d => (d.id === doc.id
+        ? { ...d, rows: withKeys(rows), itemCount, shippingFee: shippingFee || null, mallName: (res.mallName || '').trim() || d.mallName, aiPending: false }
+        : d))
+    }))
+    get().toast(`AI 추출 완료: 품목 ${itemCount}건 + 배송비 ${rows.length - itemCount}행 (${(res.mallName || '').trim() || 'AI 이미지 추출'}) — 표에서 내용을 확인·수정하세요`, 'ok', 6000)
+  },
 
   setTeacherName(name) {
     const v = String(name || '').trim().replace(/[\\/:*?"<>|]/g, '')
@@ -244,7 +307,8 @@ export const useStore = create((set, get) => ({
   },
 
   closeDoc(id) {
-    window.api.removeDoc(id)
+    const target = get().docs.find(d => d.id === id)
+    if (!target || !target.ai) window.api.removeDoc(id)
     set(s => {
       const docs = s.docs.filter(d => d.id !== id)
       return {

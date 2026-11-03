@@ -1,6 +1,9 @@
 import React, { useEffect } from 'react'
 import { useStore } from '../store'
 
+// Chrome 웹 스토어 — 물품 자동 선택 확장 페이지 (2026-11-03: 설치 도구 → 웹 스토어 설치로 전환)
+const AUTO_SELECT_CWS_URL = 'https://chromewebstore.google.com/detail/%EB%AC%BC%ED%92%88-%EC%9E%90%EB%8F%99-%EC%84%A0%ED%83%9D/kpdpkchaonipcddhdleaccmadcdpdpkm?hl=ko&utm_source=ext_sidebar'
+
 const OPEN_SOURCE_LICENSES = [
   { name: 'electron', version: '33.2.1', license: 'MIT', purpose: '데스크톱 앱 런타임' },
   { name: 'cheerio', version: '1.0.0', license: 'MIT', purpose: 'HTML DOM 파싱' },
@@ -53,11 +56,72 @@ export default function SettingsModal() {
   const setTeacherName = useStore(s => s.setTeacherName)
   const autoSelectTolerance = useStore(s => s.autoSelectTolerance)
   const setAutoSelectTolerance = useStore(s => s.setAutoSelectTolerance)
-  const autoSelectInstallStatus = useStore(s => s.autoSelectInstallStatus)
-  const runAutoselectInstall = useStore(s => s.runAutoselectInstall)
 
   const [teacherDraft, setTeacherDraft] = React.useState(null)
   const TOLERANCE_OPTIONS = [0, 100, 200, 300, 500, 1000, 1500, 2000]
+
+  // AI 이미지 추출 설정(v1.51.0) — 제공사·API 키·모델. 키는 제공사별로 따로 저장해 전환 시 유지된다.
+  const [aiProvider, setAiProvider] = React.useState('gemini')
+  const [aiKeyDraft, setAiKeyDraft] = React.useState('')
+  const [aiModelDraft, setAiModelDraft] = React.useState(null)
+  const [aiSaved, setAiSaved] = React.useState({})
+  const [aiSavedModels, setAiSavedModels] = React.useState({})
+  const [aiTestResult, setAiTestResult] = React.useState(null)
+  const [aiTesting, setAiTesting] = React.useState(false)
+  const AI_MODELS = {
+    gemini: ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'],
+    claude: ['claude-sonnet-4-5', 'claude-opus-4-1', 'claude-3-7-sonnet-latest', 'claude-3-5-haiku-latest'],
+    openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini']
+  }
+  const AI_DEFAULT_MODELS = { gemini: 'gemini-3.5-flash', claude: 'claude-sonnet-4-5', openai: 'gpt-4o' }
+  const AI_LABELS = { gemini: 'Gemini', claude: 'Claude', openai: 'ChatGPT' }
+  const AI_KEY_SETTINGS = { gemini: 'aiApiKeyGemini', claude: 'aiApiKeyClaude', openai: 'aiApiKeyOpenai' }
+  const AI_MODEL_SETTINGS = { gemini: 'aiModelGemini', claude: 'aiModelClaude', openai: 'aiModelOpenai' }
+  const aiModelValue = aiModelDraft !== null ? aiModelDraft : (aiSavedModels[aiProvider] || AI_DEFAULT_MODELS[aiProvider])
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const s = await window.api.getSettings()
+        setAiSaved({
+          gemini: !!String((s && s.aiApiKeyGemini) || '').trim(),
+          claude: !!String((s && s.aiApiKeyClaude) || '').trim(),
+          openai: !!String((s && s.aiApiKeyOpenai) || '').trim()
+        })
+        setAiSavedModels({
+          gemini: (s && s.aiModelGemini) || null,
+          claude: (s && s.aiModelClaude) || null,
+          openai: (s && s.aiModelOpenai) || null
+        })
+        if (s && s.aiProvider) setAiProvider(s.aiProvider)
+      } catch {}
+    })()
+  }, [])
+
+  const saveAiSettings = () => {
+    window.api.setSetting('aiProvider', aiProvider)
+    const key = String(aiKeyDraft || '').trim()
+    if (key) {
+      window.api.setSetting(AI_KEY_SETTINGS[aiProvider], key)
+      setAiSaved(prev => ({ ...prev, [aiProvider]: true }))
+      setAiKeyDraft('')
+    }
+    window.api.setSetting(AI_MODEL_SETTINGS[aiProvider], aiModelValue)
+    setAiSavedModels(prev => ({ ...prev, [aiProvider]: aiModelValue }))
+    setAiTestResult(null)
+    useStore.getState().toast(`AI 설정 저장 완료 (${AI_LABELS[aiProvider]} · ${aiModelValue})${key ? ' · API 키 저장' : ''}`, 'ok')
+  }
+
+  const testAiConnection = async () => {
+    setAiTesting(true)
+    setAiTestResult(null)
+    const draftKey = String(aiKeyDraft || '').trim()
+    let savedKey = null
+    try { savedKey = String((await window.api.getSettings())[AI_KEY_SETTINGS[aiProvider]] || '').trim() } catch {}
+    const res = await window.api.aiTest({ provider: aiProvider, apiKey: draftKey || savedKey || '', model: aiModelValue })
+    setAiTesting(false)
+    setAiTestResult(res || { ok: false, message: '응답 없음' })
+  }
 
   useEffect(() => {
     loadRulesVersion()
@@ -202,22 +266,14 @@ export default function SettingsModal() {
           <div className="rounded-lg border border-[#E2E8F0] px-4 py-3">
             <div className="text-[13.5px] text-[#1E293B]">🛒 물품 자동 선택 (장바구니 V체크)</div>
             <p className="mt-1 text-[11.5px] text-[#64748B]">
-              운영 담당자가 교원 엑셀(행정실용 시트)의 물품을 장바구니에서 자동으로 V체크하는 확장 프로그램입니다. Edge/Chrome/Whale의 개발자 모드를 이용하여 학교 PC에 1회 등록합니다. 브라우저 정책 또는 학교 보안 정책에 따라 자동 설치가 제한될 수 있습니다.
+              운영 담당자가 교원 엑셀(행정실용 시트)의 물품을 장바구니에서 자동으로 V체크하는 확장 프로그램입니다. Chrome 웹 스토어에서 설치합니다(Edge/Chrome/Whale 모두 지원). 브라우저 정책 또는 학교 보안 정책에 따라 설치가 제한될 수 있습니다.
             </p>
             <button
               className="mt-2 rounded-md bg-[#5B4DFB] px-4 py-2 text-[13px] font-bold text-white hover:bg-[#4C3DE6]"
-              onClick={runAutoselectInstall}
-              disabled={autoSelectInstallStatus && autoSelectInstallStatus.running}
+              onClick={() => window.api.openExternal(AUTO_SELECT_CWS_URL)}
             >
-              {autoSelectInstallStatus && autoSelectInstallStatus.running ? '실행 중...' : '🧩 물품 자동 선택 확장 프로그램 추가'}
+              🧩 물품 자동 선택 확장 프로그램 추가
             </button>
-            {autoSelectInstallStatus && !autoSelectInstallStatus.running && (
-              <p className={`mt-1.5 text-[11.5px] font-semibold ${autoSelectInstallStatus.ok ? 'text-emerald-600' : 'text-red-600'}`}>
-                {autoSelectInstallStatus.ok
-                  ? '설치 도구 준비됨 — 브라우저를 종료한 후 실행해 주세요.'
-                  : `실패: ${autoSelectInstallStatus.message || '알 수 없는 오류'}`}
-              </p>
-            )}
             <div className="mt-3 flex items-center gap-2">
               <span className="text-[12.5px] text-[#1E293B]">💰 금액 무시 한도</span>
               <select
@@ -233,6 +289,71 @@ export default function SettingsModal() {
             </div>
             <p className="mt-1 text-[11.5px] text-[#64748B]">
               예: 기준 단가 10,000원, 한도 500원 → 현재 단가 10,400원은 통과, 10,501원은 경고. 확장 프로그램 팝업에서도 독립적으로 설정할 수 있습니다.
+            </p>
+          </div>
+
+          <div className="rounded-lg border border-[#E2E8F0] px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[13.5px] text-[#1E293B]">🤖 AI 이미지 추출</span>
+              <select
+                className="rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-[12.5px] text-[#1E293B]"
+                value={aiProvider}
+                onChange={e => { setAiProvider(e.target.value); setAiKeyDraft(''); setAiModelDraft(null); setAiTestResult(null) }}
+                title="캡처 이미지를 품목으로 추출할 AI 서비스를 고릅니다"
+              >
+                {Object.keys(AI_LABELS).map(p => (
+                  <option key={p} value={p}>{AI_LABELS[p]}{p === 'gemini' ? ' (기본)' : ''}</option>
+                ))}
+              </select>
+            </div>
+            <p className="mt-1 text-[11.5px] text-[#64748B]">
+              캡처 이미지를 왼쪽 화면에 붙여넣으면(Ctrl+V) 이 AI가 화면의 품목·배송비를 추출해 표에 채웁니다. 체크(V) 여부와 관계없이 화면의 모든 상품을 추출합니다.
+            </p>
+            <div className="mt-2 flex items-center gap-2">
+              <input
+                type="password"
+                className="min-w-0 flex-1 rounded-md border border-[#E2E8F0] bg-white px-2 py-1.5 text-[12.5px] text-[#1E293B]"
+                placeholder={`${AI_LABELS[aiProvider]} API 키를 입력하세요`}
+                value={aiKeyDraft}
+                onChange={e => setAiKeyDraft(e.target.value)}
+                autoComplete="off"
+              />
+              <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold ${aiSaved[aiProvider] ? 'bg-[#DCFCE7] text-green-700' : 'bg-[#F1F5F9] text-[#94A3B8]'}`}>
+                {aiSaved[aiProvider] ? '저장됨' : '미저장'}
+              </span>
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <span className="shrink-0 text-[12.5px] text-[#1E293B]">모델</span>
+              <select
+                className="rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-[12.5px] text-[#1E293B]"
+                value={aiModelValue}
+                onChange={e => setAiModelDraft(e.target.value)}
+              >
+                {[...new Set([aiModelValue, ...AI_MODELS[aiProvider]])].map(m => (
+                  <option key={m} value={m}>{m}{m === AI_DEFAULT_MODELS[aiProvider] ? ' (기본)' : ''}</option>
+                ))}
+              </select>
+              <button
+                className="shrink-0 rounded-md bg-[#5B4DFB] px-3 py-1.5 text-[12.5px] font-bold text-white transition-colors duration-150 hover:bg-[#4C3DE6]"
+                onClick={saveAiSettings}
+              >
+                💾 저장
+              </button>
+              <button
+                className="shrink-0 rounded-md border border-[#E2E8F0] bg-white px-3 py-1.5 text-[12.5px] font-bold text-[#334155] transition-colors duration-150 hover:bg-[#F1F5F9]"
+                onClick={testAiConnection}
+                disabled={aiTesting}
+              >
+                {aiTesting ? '확인 중...' : '🔗 연결 확인'}
+              </button>
+            </div>
+            {aiTestResult && (
+              <p className={`mt-1.5 text-[11.5px] font-semibold ${aiTestResult.ok ? 'text-emerald-600' : 'text-red-600'}`}>
+                {aiTestResult.ok ? '✅ ' : '❌ '}{aiTestResult.message || ''}
+              </p>
+            )}
+            <p className="mt-1.5 text-[11px] text-[#94A3B8]">
+              연결 확인은 선택한 모델에 실제로 접속해 키와 모델 유효성을 검사합니다 (추출 요청 없음 — 비용 없음). Gemini 기본 모델은 gemini-3.5-flash입니다.
             </p>
           </div>
 

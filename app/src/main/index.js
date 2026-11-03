@@ -6,6 +6,7 @@ import * as cheerio from 'cheerio'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { loadDocument, getDoc, removeDoc, reextract, updateRows, listDocIds, rewriteCssUrls } from './lib/docstore.js'
+import { aiExtractImage, aiTestConnection, resolveAiConfig, rowsFromAiResult } from './lib/ai-extract.js'
 import { allRules, saveUserRule, deleteUserRule, ruleById, renameRule, builtin, builtinRulesVersion } from './lib/rules.js'
 import { readExcelRows, appendRows, createNewWorkbook, loadExcelFull, writeAdminSheet } from './lib/excel.js'
 import { startReceiver } from './lib/receiver.js'
@@ -30,7 +31,7 @@ let mainWindow = null
 let requisitionWindow = null
 
 // 앱 버전 — SUMMARY.MD 버전 체계를 따른다(package.json 버전은 업데이트가 누락되어 왔다)
-const APP_VERSION = '1.49.9'
+const APP_VERSION = '1.51.2'
 
 // 뷰어를 항상 라이트로 고정 — Windows 다크모드에서 미리보기(쇼핑몰 CSS의
 // prefers-color-scheme 다크 전환)가 검게 렌더되는 것을 막는다(v1.47.14)
@@ -57,6 +58,20 @@ function setSetting(key, value) {
   s[key] = value
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true })
   fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2), 'utf-8')
+}
+
+// AI 이미지 추출(v1.51.0) — 저장된 설정(aiProvider·키·모델)로 붙여넣은 스크린샷을 파싱한다.
+// IPC(ai-extract-image)와 E2E aiCheck가 함께 쓰므로 모듈 스코프에 둔다.
+async function aiExtractFromSettings({ dataBase64, mime }) {
+  const cfg = resolveAiConfig(getSettings())
+  if (cfg.missing) {
+    return { error: 'AI API 키가 저장되어 있지 않습니다.\n\n[⚙ 설정] → "🤖 AI 이미지 추출"에서 사용할 제공사의 API 키를 저장한 뒤 다시 시도해 주세요.' }
+  }
+  try {
+    return await aiExtractImage({ provider: cfg.provider, apiKey: cfg.apiKey, model: cfg.model, imageBase64: dataBase64, mime })
+  } catch (e) {
+    return { error: String(e.message || e) }
+  }
 }
 
 function extensionFolder() {
@@ -642,7 +657,123 @@ async function runE2E() {
     setTimeout(() => resolve({ fatal: 'mapping timeout' }), 40000)
   })
 
-  const payload = { results, protocolOk, checkedScriptOk, pickerServed, cssPartCheck, shotInfo, receiverCheck, channelCheck, refererCheck, adminCheck, appendRes, excelOk, shippingAggOk, excelLoadOk, excelReplaceOk, coupangCheckedOk, aggRows: aggBack.rows, readBack: readBack.rows, rendererCheck, mappingCheck }
+  // AI 이미지 뷰(v1.51.1) — 휠 줌·우클릭 pan이 일반 문서 뷰와 동일하게 동작하는지 실측
+  const aiViewCheck = await new Promise((resolve) => {
+    const done = async () => {
+      try {
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1200"><rect width="1600" height="1200" fill="#ffffff"/><text x="40" y="60" font-size="40" fill="#333">AI E2E</text></svg>'
+        const image = 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64')
+        await mainWindow.webContents.executeJavaScript(`(() => {
+          const st = window.__store
+          st.setState({ docs: [{ id: 'ai-e2e', fileName: 'AI추출_E2E', sourceUrl: '', mallName: 'AI E2E', ruleId: null, ai: true, image: ${JSON.stringify(image)}, itemCount: 1, shippingFee: null, rows: [{ key: 'e2e-ai-1', name: 'AI테스트품목', spec: '', unit: '개', qty: 1, unitPrice: 1000, roundedPrice: 1000, isShipping: false }] }], selectedDocId: 'ai-e2e', zoom: 1 })
+          return 'ok'
+        })()`)
+        await new Promise(r => setTimeout(r, 600))
+        const wheel = await mainWindow.webContents.executeJavaScript(`(async () => {
+          const el = document.querySelector('div[class*="EAECEF"]')
+          if (!el) return { err: 'no-el' }
+          const before = window.__store.getState().zoom
+          el.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))
+          await new Promise(r => setTimeout(r, 400))
+          const after = window.__store.getState().zoom
+          return { before, after }
+        })()`)
+        const pan = await mainWindow.webContents.executeJavaScript(`(async () => {
+          const el = document.querySelector('div[class*="EAECEF"]')
+          if (!el) return { err: 'no-el' }
+          window.__store.setState({ zoom: 1.8 })
+          await new Promise(r => setTimeout(r, 300))
+          const before = { x: el.scrollLeft, y: el.scrollTop }
+          el.dispatchEvent(new MouseEvent('mousedown', { button: 2, clientX: 400, bubbles: true, cancelable: true }))
+          await new Promise(r => setTimeout(r, 100))
+          const ov = document.querySelector('div.cursor-grabbing')
+          if (!ov) return { err: 'no-overlay' }
+          ov.dispatchEvent(new MouseEvent('mousemove', { clientX: 400, bubbles: true }))
+          ov.dispatchEvent(new MouseEvent('mousemove', { clientX: 340, bubbles: true }))
+          ov.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+          await new Promise(r => setTimeout(r, 200))
+          return { before, after: { x: el.scrollLeft, y: el.scrollTop } }
+        })()`)
+        resolve({
+          aiDocSelected: await mainWindow.webContents.executeJavaScript("window.__store.getState().selectedDocId === 'ai-e2e'"),
+          wheelZoom: !wheel.err && wheel.after !== wheel.before && wheel.after > wheel.before,
+          pan: !pan.err && pan.after && (pan.after.x - pan.before.x) === 60
+        })
+      } catch (e) {
+        resolve({ err: String(e && e.message || e) })
+      }
+    }
+    if (mainWindow.webContents.isLoadingMainFrame()) mainWindow.webContents.once('did-finish-load', done)
+    else done()
+    setTimeout(() => resolve({ fatal: 'aiView timeout' }), 40000)
+  })
+
+  // AI 붙여넣기 흐름(v1.51.2) — 실제 API 대신 핸들러를 스텁으로 교체해 결정적으로 검증한다.
+  // ① 붙여넣기 즉시 이미지 탭 생성(aiPending) ② 완료 후 같은 탭에 행 채움 + 규격 폴백(deriveSpec)
+  const aiPasteCheck = await (async () => {
+    try {
+      setSetting('aiApiKeyGemini', 'e2e-fake-key')
+      ipcMain.removeHandler('ai-extract-image')
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#ffffff"/></svg>'
+      const image = 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64')
+      ipcMain.handle('ai-extract-image', () => new Promise(resolve => setTimeout(() => resolve({
+        mallName: '스마트문구',
+        items: [{ name: '소화나무 트리팝 슬라이스 치즈 1.8kg 1개 (100매)', spec: '', option: '', qty: 1, unitPrice: 20560 }],
+        shipping: [{ amount: 3000, label: '기본배송' }]
+      }), 3000)))
+      await mainWindow.webContents.executeJavaScript(`(() => { window.__store.setState({ mapping: null }); window.__store.getState().aiExtract(${JSON.stringify(image)}); return 'fired' })()`)
+      await new Promise(r => setTimeout(r, 800))
+      const mid = await mainWindow.webContents.executeJavaScript(`(() => {
+        const a = window.__store.getState().docs.filter(x => x.ai)
+        const d = a[a.length - 1]
+        return d ? { found: true, pending: !!d.aiPending, selected: window.__store.getState().selectedDocId === d.id, hasImage: !!d.image } : { found: false }
+      })()`)
+      let fin = null
+      for (let i = 0; i < 24; i++) {
+        await new Promise(r => setTimeout(r, 500))
+        fin = await mainWindow.webContents.executeJavaScript(`(() => {
+          const a = window.__store.getState().docs.filter(x => x.ai)
+          const d = a[a.length - 1]
+          return d ? { gone: false, pending: !!d.aiPending, rows: d.rows.length, mall: d.mallName } : { gone: true }
+        })()`)
+        if (fin.gone || !fin.pending) break
+      }
+      ipcMain.removeHandler('ai-extract-image')
+      ipcMain.handle('ai-extract-image', (_e, payload) => aiExtractFromSettings(payload || {}))
+      return {
+        immediateDoc: !!(mid && mid.found && mid.pending && mid.selected && mid.hasImage),
+        rowsFilled: !!(fin && !fin.gone && !fin.pending && fin.rows === 2),
+        mallUpdated: !!(fin && !fin.gone && fin.mall === '스마트문구'),
+        specFallback: (() => {
+          const r = rowsFromAiResult({ items: [{ name: '소화나무 트리팝 슬라이스 치즈 1.8kg 1개 (100매)', spec: '', option: '', qty: 1, unitPrice: 20560 }], shipping: [] })
+          return !!(r[0] && r[0].spec && r[0].spec.includes('kg') && r[0].spec.includes('매'))
+        })()
+      }
+    } catch (e) {
+      return { err: String(e && e.message || e) }
+    }
+  })()
+
+  // AI 이미지 추출(v1.51.0) — 네트워크 호출 없이 설정 해석·키 누락 오류 경로만 검증
+  const aiCheck = await (async () => {
+    try {
+      setSetting('aiApiKeyGemini', '')
+      const noKey = await aiExtractFromSettings({ dataBase64: 'AAAA', mime: 'image/png' })
+      const noKeyOk = !!(noKey && noKey.error && noKey.error.includes('API 키가 저장되어 있지 않습니다'))
+      setSetting('aiProvider', 'gemini')
+      setSetting('aiApiKeyGemini', 'e2e-fake-key')
+      setSetting('aiModelGemini', 'gemini-3.5-flash')
+      const cfg = resolveAiConfig(getSettings())
+      const roundtripOk = cfg.provider === 'gemini' && cfg.apiKey === 'e2e-fake-key' && cfg.model === 'gemini-3.5-flash' && !cfg.missing
+      const defaults = resolveAiConfig({})
+      const defaultOk = defaults.provider === 'gemini' && defaults.model === 'gemini-3.5-flash' && defaults.missing === true
+      return { noKeyError: noKeyOk, roundtrip: roundtripOk, defaultModel: defaultOk }
+    } catch (e) {
+      return { err: String(e && e.message || e) }
+    }
+  })()
+
+  const payload = { results, protocolOk, checkedScriptOk, pickerServed, cssPartCheck, shotInfo, receiverCheck, channelCheck, refererCheck, adminCheck, appendRes, excelOk, shippingAggOk, excelLoadOk, excelReplaceOk, coupangCheckedOk, aggRows: aggBack.rows, readBack: readBack.rows, rendererCheck, mappingCheck, aiViewCheck, aiPasteCheck, aiCheck }
   const outFile = process.env.E2E_OUT || path.join(app.getAppPath(), 'e2e-result.json')
   fs.writeFileSync(outFile, JSON.stringify(payload, null, 2), 'utf-8')
   console.log('E2E_RESULT ' + JSON.stringify(payload))
@@ -1504,6 +1635,9 @@ function registerIpc() {
       return { ok: false, message: '네트워크 오류: ' + String(e.message || e) }
     }
   })
+
+  ipcMain.handle('ai-test', (_e, opts) => aiTestConnection(opts || {}))
+  ipcMain.handle('ai-extract-image', (_e, payload) => aiExtractFromSettings(payload || {}))
 
   ipcMain.handle('setup-browsers', async () => {
     try {

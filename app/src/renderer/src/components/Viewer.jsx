@@ -71,6 +71,29 @@ function CartCards({ doc }) {
   )
 }
 
+// AI 붙여넣기 이미지 미리보기 — 자연 크기 기준 sizer에 zoom을 적용해 확대/축소·스크롤이 동작하게 한다.
+// fit-content + margin auto 중앙 정렬 — justify-center는 확대 시 왼쪽 넘침 분을 스크롤할 수 없다.
+function AiImagePreview({ doc }) {
+  const zoom = useStore(s => s.zoom)
+  const [size, setSize] = useState(null)
+  return (
+    <div className="p-4">
+      <div style={{ width: 'fit-content', margin: '0 auto' }}>
+        <div style={{ width: size ? Math.ceil(size.w * zoom) : 'auto', height: size ? Math.ceil(size.h * zoom) : 'auto' }}>
+          <img
+            src={doc.image}
+            alt="붙여넣은 캡처 이미지"
+            onLoad={e => setSize({ w: e.target.naturalWidth, h: e.target.naturalHeight })}
+            className="rounded-lg border border-[#E2E8F0] bg-white shadow-sm"
+            style={{ transform: `scale(${zoom})`, transformOrigin: 'top left', maxWidth: 'none' }}
+            draggable={false}
+          />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function WaitingPanel() {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 bg-[#F8FAFC] px-8 text-center">
@@ -165,12 +188,35 @@ export default function Viewer() {
 
   const waiting = !!(mapping && mapping.waiting)
   const pickerActive = !!(mapping && !mapping.waiting && mapping.capturedDocId && mapping.capturedDocId === selectedDocId)
+  const aiPendingCount = docs.filter(d => d.aiPending).length
+  const aiExtract = useStore(s => s.aiExtract)
+
+  // [AI 이미지 추출] — 왼쪽 화면에 이미지(Ctrl+V)를 붙여넣으면 AI가 품목을 추출해 표에 채운다.
+  // 텍스트 붙여넣기(셀 편집 등)는 건드리지 않고 이미지 항목이 있을 때만 가로챈다.
+  useEffect(() => {
+    const onPaste = (e) => {
+      const items = (e.clipboardData && e.clipboardData.items) || []
+      for (const it of items) {
+        if (it.type && it.type.startsWith('image/')) {
+          e.preventDefault()
+          const f = it.getAsFile()
+          if (!f) return
+          const reader = new FileReader()
+          reader.onload = () => aiExtract(String(reader.result))
+          reader.readAsDataURL(f)
+          return
+        }
+      }
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [aiExtract])
 
   useEffect(() => {
     let cancelled = false
     setDocSize(null)
     const sel = docs.find(d => d.id === selectedDocId)
-    if (!selectedDocId || (sel && sel.excel)) {
+    if (!selectedDocId || (sel && (sel.excel || sel.ai))) {
       setDocUrl(null)
       return
     }
@@ -266,7 +312,9 @@ export default function Viewer() {
   // 매핑 피커는 원본 iframe 안에서 클릭해야 하므로 카드 모드를 강제 해제한다
   const useCards = cardMode && hasCards && !pickerActive && !waiting
 
-  const docViewActive = !!(docUrl && !waiting && !useCards && !(selected && selected.excel))
+  // AI 붙여넣기 이미지도 문서 뷰와 동일하게 휠 줌을 쓴다(v1.51.1) — pan은 scrollRef의
+  // 우클릭 mousedown + 오버레이 mousemove가 이미 공통 처리하므로 게이트만 열면 동작한다
+  const docViewActive = !!((docUrl || (selected && selected.ai)) && !waiting && !useCards && !(selected && selected.excel))
   useEffect(() => {
     if (!docViewActive) return
     const el = scrollRef.current
@@ -301,7 +349,8 @@ export default function Viewer() {
             title={d.sourceUrl}
           >
             <span className="truncate">
-              {!d.ruleId && !d.excel && '⚠ '}
+              {d.aiPending && '⏳ '}
+              {!d.ruleId && !d.excel && !d.ai && '⚠ '}
               {tabLabel(d)}
             </span>
             <span
@@ -322,6 +371,9 @@ export default function Viewer() {
 
       {!waiting && (
         <div className="flex items-center gap-2 border-b border-[#E2E8F0] bg-[#F8FAFC] px-2 py-1">
+          {aiPendingCount > 0 && (
+            <span className="animate-pulse rounded-md bg-[#EEEDFE] px-2 py-0.5 text-[12px] font-bold text-[#5B4DFB]">🤖 AI 추출 중... ({aiPendingCount})</span>
+          )}
           {hasCards && (
             <div className="flex overflow-hidden rounded-md border border-[#E2E8F0]">
               <button
@@ -349,7 +401,7 @@ export default function Viewer() {
                 <select
                   className="rounded-md border border-[#E2E8F0] bg-white px-1 py-0.5 text-[11px] text-[#334155]"
                   value={selected.ruleId || ''}
-                  disabled={!!selected.excel}
+                  disabled={!!selected.excel || !!selected.ai}
                   onChange={e => e.target.value && applyRule(selected.id, e.target.value)}
                 >
                   <option value="">규칙 수동 선택</option>
@@ -384,6 +436,8 @@ export default function Viewer() {
           <WaitingPanel />
         ) : selected && selected.excel ? (
           <ExcelView doc={selected} />
+        ) : selected && selected.ai ? (
+          <AiImagePreview doc={selected} />
         ) : useCards ? (
           <CartCards doc={selected} />
         ) : docUrl ? (
@@ -425,6 +479,7 @@ export default function Viewer() {
               <path d="M58 62l6 6 12-12" stroke="#fff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" fill="none" />
             </svg>
             품의캡처 북마크를 클릭하거나 품의 요구 확장 프로그램을 클릭하면 주문 화면이 여기에 표시됩니다
+            <div className="mt-1 text-[12px] text-[#94A3B8]">📷 캡처 이미지를 <b>Ctrl+V</b>로 붙여넣어도 AI가 품목을 추출합니다 (API 키: ⚙ 설정)</div>
           </div>
         )}
       </div>
