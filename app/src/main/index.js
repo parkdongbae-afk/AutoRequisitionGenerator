@@ -6,7 +6,7 @@ import * as cheerio from 'cheerio'
 import { execFile, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
 import { loadDocument, getDoc, removeDoc, reextract, updateRows, listDocIds, rewriteCssUrls } from './lib/docstore.js'
-import { aiExtractImage, aiTestConnection, resolveAiConfig, rowsFromAiResult } from './lib/ai-extract.js'
+import { aiExtractImage, aiTestConnection, resolveAiConfig, rowsFromAiResult, geminiListModels } from './lib/ai-extract.js'
 import { allRules, saveUserRule, deleteUserRule, ruleById, renameRule, builtin, builtinRulesVersion } from './lib/rules.js'
 import { readExcelRows, appendRows, createNewWorkbook, loadExcelFull, writeAdminSheet } from './lib/excel.js'
 import { startReceiver } from './lib/receiver.js'
@@ -31,7 +31,7 @@ let mainWindow = null
 let requisitionWindow = null
 
 // 앱 버전 — SUMMARY.MD 버전 체계를 따른다(package.json 버전은 업데이트가 누락되어 왔다)
-const APP_VERSION = '1.51.2'
+const APP_VERSION = '1.51.4'
 
 // 뷰어를 항상 라이트로 고정 — Windows 다크모드에서 미리보기(쇼핑몰 CSS의
 // prefers-color-scheme 다크 전환)가 검게 렌더되는 것을 막는다(v1.47.14)
@@ -766,7 +766,7 @@ async function runE2E() {
       const cfg = resolveAiConfig(getSettings())
       const roundtripOk = cfg.provider === 'gemini' && cfg.apiKey === 'e2e-fake-key' && cfg.model === 'gemini-3.5-flash' && !cfg.missing
       const defaults = resolveAiConfig({})
-      const defaultOk = defaults.provider === 'gemini' && defaults.model === 'gemini-3.5-flash' && defaults.missing === true
+      const defaultOk = defaults.provider === 'gemini' && defaults.model === 'gemini-3.5-flash-lite' && defaults.missing === true
       return { noKeyError: noKeyOk, roundtrip: roundtripOk, defaultModel: defaultOk }
     } catch (e) {
       return { err: String(e && e.message || e) }
@@ -1148,11 +1148,13 @@ function registerIpc() {
     }
     let list
     let remoteVersion = null
+    let remoteGeneratedAt = null
     if (Array.isArray(parsed)) {
       list = parsed
     } else if (parsed && Array.isArray(parsed.rules)) {
       list = parsed.rules
       remoteVersion = parsed.version || null
+      remoteGeneratedAt = parsed.generatedAt || null
     } else {
       return { ok: false, error: '형식이 올바르지 않습니다 — 규칙 배열 또는 {rules:[...]} 문서가 필요합니다' }
     }
@@ -1161,7 +1163,7 @@ function registerIpc() {
     const bVer = builtinRulesVersion()
     const verNum = (v) => { const m = String(v || '').match(/(\d+)\.(\d+)\.(\d+)/); return m ? Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3]) : null }
     if (remoteVersion && bVer && verNum(remoteVersion) !== null && verNum(remoteVersion) <= verNum(bVer)) {
-      return { ok: true, results: [], remoteVersion, skipped: true }
+      return { ok: true, results: [], remoteVersion, generatedAt: remoteGeneratedAt, count: list.length, skipped: true }
     }
     const stable = (v) => {
       if (Array.isArray(v)) return v.map(stable)
@@ -1188,7 +1190,8 @@ function registerIpc() {
       saveUserRule(r)
       results.push({ id: r.id, name: r.name || r.id, status: cur ? 'updated' : 'new' })
     }
-    return { ok: true, results, remoteVersion }
+    // 생성 일자·규칙 수는 설정 배너의 깃허브 기준 표시(v1.51.4)를 위해 함께 돌려준다
+    return { ok: true, results, remoteVersion, generatedAt: remoteGeneratedAt, count: list.length }
   })
 
   ipcMain.handle('rules-version', () => {
@@ -1638,6 +1641,17 @@ function registerIpc() {
 
   ipcMain.handle('ai-test', (_e, opts) => aiTestConnection(opts || {}))
   ipcMain.handle('ai-extract-image', (_e, payload) => aiExtractFromSettings(payload || {}))
+  // Gemini 전체 모델 목록 — 키는 화면 입력값 우선, 없으면 저장된 키 사용
+  ipcMain.handle('ai-gemini-models', async (_e, opts) => {
+    const draftKey = String((opts && opts.apiKey) || '').trim()
+    const key = draftKey || resolveAiConfig(getSettings()).apiKey
+    if (!key) return { error: 'API 키가 없습니다 — 먼저 키를 입력·저장해 주세요' }
+    try {
+      return { ok: true, models: await geminiListModels(key) }
+    } catch (e) {
+      return { error: String(e.message || e) }
+    }
+  })
 
   ipcMain.handle('setup-browsers', async () => {
     try {

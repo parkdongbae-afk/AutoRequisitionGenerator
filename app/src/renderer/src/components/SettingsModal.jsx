@@ -68,12 +68,14 @@ export default function SettingsModal() {
   const [aiSavedModels, setAiSavedModels] = React.useState({})
   const [aiTestResult, setAiTestResult] = React.useState(null)
   const [aiTesting, setAiTesting] = React.useState(false)
+  // Gemini 전체 모델 목록(v1.51.3) — [모델 목록] 버튼으로 API에서 실제 제공 모델을 받아 옵션을 대체한다
+  const [aiModelList, setAiModelList] = React.useState(null) // { loading, error, models: [{id, displayName}] }
   const AI_MODELS = {
-    gemini: ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'],
+    gemini: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'],
     claude: ['claude-sonnet-4-5', 'claude-opus-4-1', 'claude-3-7-sonnet-latest', 'claude-3-5-haiku-latest'],
     openai: ['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4.1-mini']
   }
-  const AI_DEFAULT_MODELS = { gemini: 'gemini-3.5-flash', claude: 'claude-sonnet-4-5', openai: 'gpt-4o' }
+  const AI_DEFAULT_MODELS = { gemini: 'gemini-3.5-flash-lite', claude: 'claude-sonnet-4-5', openai: 'gpt-4o' }
   const AI_LABELS = { gemini: 'Gemini', claude: 'Claude', openai: 'ChatGPT' }
   const AI_KEY_SETTINGS = { gemini: 'aiApiKeyGemini', claude: 'aiApiKeyClaude', openai: 'aiApiKeyOpenai' }
   const AI_MODEL_SETTINGS = { gemini: 'aiModelGemini', claude: 'aiModelClaude', openai: 'aiModelOpenai' }
@@ -123,6 +125,23 @@ export default function SettingsModal() {
     setAiTestResult(res || { ok: false, message: '응답 없음' })
   }
 
+  const loadGeminiModels = async () => {
+    setAiModelList({ loading: true, error: null, models: [] })
+    const res = await window.api.aiGeminiModels({ apiKey: String(aiKeyDraft || '').trim() })
+    if (!res || res.error) {
+      setAiModelList({ loading: false, error: (res && res.error) || '응답 없음', models: [] })
+      return
+    }
+    setAiModelList({ loading: false, error: null, models: res.models || [] })
+  }
+
+  // 모델 옵션 — Gemini에서 목록을 불러왔으면 API 결과(전체 모델)를, 아니면 내장 목록을 쓴다.
+  // 현재 선택값이 목록에 없어도 선택이 풀리지 않게 항상 포함한다.
+  const aiModelOptions = aiProvider === 'gemini' && aiModelList && !aiModelList.loading && aiModelList.models.length
+    ? aiModelList.models.map(m => ({ value: m.id, label: m.displayName !== m.id ? `${m.displayName} (${m.id})` : m.id }))
+    : AI_MODELS[aiProvider].map(m => ({ value: m, label: m + (m === AI_DEFAULT_MODELS[aiProvider] ? ' (기본)' : '') }))
+  if (!aiModelOptions.some(o => o.value === aiModelValue)) aiModelOptions.unshift({ value: aiModelValue, label: aiModelValue })
+
   useEffect(() => {
     loadRulesVersion()
   }, [])
@@ -139,6 +158,18 @@ export default function SettingsModal() {
   }
   const serverNewer = !!(ruleUpdateStatus && ruleUpdateStatus.ok && ruleUpdateStatus.remoteVersion && rulesVersion && rulesVersion.version &&
     (!ruleUpdateStatus.upToDate || isNewerVersion(ruleUpdateStatus.remoteVersion, rulesVersion.version)))
+
+  // 규칙 버전 배너(v1.51.4) — 로컬 저장소 버전이 없는 배포 환경에서는 깃허브의 최신 버전·생성 일시를 표시한다.
+  // 깃허브 값은 설정을 열 때의 자동 확인과 [⬇ 업데이트 확인]으로 받아오며 settings에 저장돼 재시작에도 유지된다.
+  const localRuleVersion = rulesVersion && rulesVersion.version ? String(rulesVersion.version) : null
+  const remoteRuleVersion = ruleUpdateStatus && ruleUpdateStatus.ok && ruleUpdateStatus.remoteVersion ? String(ruleUpdateStatus.remoteVersion) : null
+  const bannerSource = localRuleVersion ? null : (remoteRuleVersion ? 'github' : null)
+  const bannerGeneratedAt = localRuleVersion
+    ? (rulesVersion.generatedAt || null)
+    : (remoteRuleVersion ? (ruleUpdateStatus.remoteGeneratedAt || null) : null)
+  const bannerRuleCount = localRuleVersion
+    ? (rulesVersion.count || null)
+    : (remoteRuleVersion ? ruleUpdateStatus.remoteCount : null)
 
   useEffect(() => {
     // 설정을 열면 저장된 주소로 최신 상태를 자동 확인해 표시한다(조용히 — 결과만 띄움)
@@ -176,18 +207,21 @@ export default function SettingsModal() {
               📦 쇼핑몰 규칙 버전{serverNewer ? ' — 업데이트 가능' : ''}
             </div>
             <div className={`mt-0.5 text-[26px] font-black leading-tight ${serverNewer ? 'text-[#EA580C]' : 'text-[#5B4DFB]'}`}>
-              {rulesVersion && rulesVersion.version ? `v${rulesVersion.version}` : (rulesVersion ? '구 형식 (버전 없음)' : '버전 정보 없음')}
+              {localRuleVersion ? `v${localRuleVersion}` : (remoteRuleVersion ? `v${remoteRuleVersion}` : (rulesVersion ? '구 형식 (버전 없음)' : '버전 정보 없음'))}
             </div>
-            {rulesVersion && rulesVersion.generatedAt && (
+            {bannerSource === 'github' && (
+              <div className="mt-0.5 text-[11px] font-semibold text-[#4C3DE6]">🌐 GitHub 최신 기준 — [⬇ 업데이트 확인]을 누를 때 갱신됩니다</div>
+            )}
+            {bannerGeneratedAt && (
               <div className="mt-0.5 text-[11.5px] text-[#4C3DE6]">
-                생성: {new Date(rulesVersion.generatedAt).toLocaleString('ko-KR', { hour12: false })}
-                {rulesVersion.count ? ` · 규칙 ${rulesVersion.count}종` : ''}
+                생성: {new Date(bannerGeneratedAt).toLocaleString('ko-KR', { hour12: false })}
+                {bannerRuleCount ? ` · 규칙 ${bannerRuleCount}종` : ''}
               </div>
             )}
-            {(!rulesVersion || !rulesVersion.version) && (
-              <div className="mt-0.5 text-[11px] text-[#94A3B8]">관리자 도구에서 규칙을 배포하거나 analysis\make-rules-json.js를 실행하면 버전이 만들어집니다</div>
+            {(!localRuleVersion && !remoteRuleVersion) && (
+              <div className="mt-0.5 text-[11px] text-[#94A3B8]">인터넷 연결 후 [⬇ 업데이트 확인]을 누르면 깃허브의 최신 버전이 표시됩니다</div>
             )}
-            {ruleUpdateStatus && ruleUpdateStatus.remoteVersion && (
+            {localRuleVersion && ruleUpdateStatus && ruleUpdateStatus.remoteVersion && (
               <div className="mt-1 text-[11px] text-[#64748B]">서버 최신 버전: v{ruleUpdateStatus.remoteVersion}</div>
             )}
             {serverNewer && (
@@ -298,7 +332,7 @@ export default function SettingsModal() {
               <select
                 className="rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-[12.5px] text-[#1E293B]"
                 value={aiProvider}
-                onChange={e => { setAiProvider(e.target.value); setAiKeyDraft(''); setAiModelDraft(null); setAiTestResult(null) }}
+                onChange={e => { setAiProvider(e.target.value); setAiKeyDraft(''); setAiModelDraft(null); setAiTestResult(null); setAiModelList(null) }}
                 title="캡처 이미지를 품목으로 추출할 AI 서비스를 고릅니다"
               >
                 {Object.keys(AI_LABELS).map(p => (
@@ -325,14 +359,24 @@ export default function SettingsModal() {
             <div className="mt-2 flex items-center gap-2">
               <span className="shrink-0 text-[12.5px] text-[#1E293B]">모델</span>
               <select
-                className="rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-[12.5px] text-[#1E293B]"
+                className="min-w-0 flex-1 rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-[12.5px] text-[#1E293B]"
                 value={aiModelValue}
                 onChange={e => setAiModelDraft(e.target.value)}
               >
-                {[...new Set([aiModelValue, ...AI_MODELS[aiProvider]])].map(m => (
-                  <option key={m} value={m}>{m}{m === AI_DEFAULT_MODELS[aiProvider] ? ' (기본)' : ''}</option>
+                {aiModelOptions.map(o => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
               </select>
+              {aiProvider === 'gemini' && (
+                <button
+                  className="shrink-0 rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-[11.5px] font-semibold text-[#334155] transition-colors duration-150 hover:bg-[#F1F5F9]"
+                  onClick={loadGeminiModels}
+                  disabled={aiModelList && aiModelList.loading}
+                  title="Gemini API에서 제공되는 모든 모델을 불러와 목록에 표시합니다 (API 키 필요, 비용 없음)"
+                >
+                  {aiModelList && aiModelList.loading ? '불러오는 중...' : '🔄 모델 목록'}
+                </button>
+              )}
               <button
                 className="shrink-0 rounded-md bg-[#5B4DFB] px-3 py-1.5 text-[12.5px] font-bold text-white transition-colors duration-150 hover:bg-[#4C3DE6]"
                 onClick={saveAiSettings}
@@ -347,13 +391,21 @@ export default function SettingsModal() {
                 {aiTesting ? '확인 중...' : '🔗 연결 확인'}
               </button>
             </div>
+            {aiProvider === 'gemini' && aiModelList && !aiModelList.loading && aiModelList.models.length > 0 && (
+              <p className="mt-1 text-[11px] font-semibold text-emerald-600">
+                ✅ Gemini 전체 모델 {aiModelList.models.length}개를 불러왔습니다 — 목록에서 선택 후 [💾 저장]을 눌러 주세요
+              </p>
+            )}
+            {aiProvider === 'gemini' && aiModelList && aiModelList.error && (
+              <p className="mt-1 text-[11px] font-semibold text-red-600">❌ 모델 목록 불러오기 실패: {aiModelList.error}</p>
+            )}
             {aiTestResult && (
               <p className={`mt-1.5 text-[11.5px] font-semibold ${aiTestResult.ok ? 'text-emerald-600' : 'text-red-600'}`}>
                 {aiTestResult.ok ? '✅ ' : '❌ '}{aiTestResult.message || ''}
               </p>
             )}
             <p className="mt-1.5 text-[11px] text-[#94A3B8]">
-              연결 확인은 선택한 모델에 실제로 접속해 키와 모델 유효성을 검사합니다 (추출 요청 없음 — 비용 없음). Gemini 기본 모델은 gemini-3.5-flash입니다.
+              연결 확인은 선택한 모델에 실제로 접속해 키와 모델 유효성을 검사합니다 (추출 요청 없음 — 비용 없음). Gemini 기본 모델은 gemini-3.5-flash-lite이며, [🔄 모델 목록]으로 제공되는 전체 모델을 불러올 수 있습니다.
             </p>
           </div>
 

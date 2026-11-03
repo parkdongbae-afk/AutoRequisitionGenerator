@@ -45,6 +45,7 @@ const api = {
   adminRegisterBuiltin: () => ipcRenderer.invoke('admin-register-builtin'),
   adminTestGemini: (opts) => ipcRenderer.invoke('admin-test-gemini', opts),
   aiTest: (opts) => ipcRenderer.invoke('ai-test', opts),
+  aiGeminiModels: (opts) => ipcRenderer.invoke('ai-gemini-models', opts),
   aiExtractImage: (payload) => ipcRenderer.invoke('ai-extract-image', payload),
   appVersion: () => ipcRenderer.invoke('app-version'),
   adminListMalls: () => ipcRenderer.invoke('admin-list-malls'),

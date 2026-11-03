@@ -507,7 +507,9 @@ export const useStore = create((set, get) => ({
       created: created.map(r => r.name),
       same,
       invalid,
-      remoteVersion: res.remoteVersion || null
+      remoteVersion: res.remoteVersion || null,
+      remoteGeneratedAt: res.generatedAt || null,
+      remoteCount: typeof res.count === 'number' ? res.count : null
     }
     set({ ruleUpdateStatus: status })
     window.api.setSetting('ruleUpdateLastCheck', status)
