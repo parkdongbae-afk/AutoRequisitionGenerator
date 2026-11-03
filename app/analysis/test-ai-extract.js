@@ -71,7 +71,7 @@ eq('배열 누락 → 빈 행', r.length, 0);
 // 11. resolveAiConfig — 기본값(gemini·gemini-3.5-flash·missing)
 let cfg = resolveAiConfig({});
 eq('기본 제공사 gemini', cfg.provider, 'gemini');
-eq('기본 모델 gemini-3.5-flash', cfg.model, 'gemini-3.5-flash');
+eq('기본 모델 gemini-3.5-flash-lite', cfg.model, 'gemini-3.5-flash-lite');
 eq('키 없음 → missing', cfg.missing, true);
 
 // 12. 저장된 설정 해석

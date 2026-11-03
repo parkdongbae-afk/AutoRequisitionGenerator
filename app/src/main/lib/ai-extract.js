@@ -8,7 +8,7 @@ import { deriveSpec } from './spec.js'
 export const AI_PROVIDERS = ['gemini', 'claude', 'openai']
 
 export const AI_PROVIDER_DEFAULTS = {
-  gemini: { label: 'Gemini', keySetting: 'aiApiKeyGemini', modelSetting: 'aiModelGemini', model: 'gemini-3.5-flash' },
+  gemini: { label: 'Gemini', keySetting: 'aiApiKeyGemini', modelSetting: 'aiModelGemini', model: 'gemini-3.5-flash-lite' },
   claude: { label: 'Claude', keySetting: 'aiApiKeyClaude', modelSetting: 'aiModelClaude', model: 'claude-sonnet-4-5' },
   openai: { label: 'ChatGPT', keySetting: 'aiApiKeyOpenai', modelSetting: 'aiModelOpenai', model: 'gpt-4o' }
 }
@@ -274,6 +274,42 @@ export async function aiTestConnection({ provider, apiKey, model }) {
   } catch (e) {
     return { ok: false, message: '네트워크 오류: ' + String(e.message || e) }
   }
+}
+
+// Gemini 전체 모델 목록(v1.51.3) — v1beta/models를 페이지네이션으로 끝까지 읽어
+// generateContent를 지원하는 모델만 {id, displayName}으로 돌려준다(설정의 [모델 목록] 버튼용).
+export async function geminiListModels(apiKey) {
+  const key = String(apiKey || '').trim()
+  if (!key) throw new Error('API 키가 필요합니다 — 먼저 키를 입력·저장해 주세요')
+  const models = []
+  let pageToken = ''
+  do {
+    const url = `${GEMINI_ENDPOINT}?pageSize=200${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`
+    let res
+    try {
+      res = await fetch(url, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20000) })
+    } catch (e) {
+      throw new Error(`네트워크 오류: ${String(e.message || e)}`)
+    }
+    if (!res.ok) {
+      const raw = await res.text().catch(() => '')
+      let msg = ''
+      try { msg = JSON.parse(raw).error.message || '' } catch {}
+      if (!msg) msg = raw.slice(0, 160)
+      const err = new Error(`모델 목록 조회 실패 ${res.status}: ${msg}`)
+      err.status = res.status
+      throw err
+    }
+    const data = await res.json().catch(() => ({}))
+    for (const m of (data.models || [])) {
+      if (!(m.supportedGenerationMethods || []).includes('generateContent')) continue
+      const id = String(m.name || '').replace(/^models\//, '')
+      if (id) models.push({ id, displayName: String(m.displayName || id) })
+    }
+    pageToken = data.nextPageToken || ''
+  } while (pageToken)
+  models.sort((a, b) => a.id.localeCompare(b.id))
+  return models
 }
 
 async function geminiTestResult(res, model) {
