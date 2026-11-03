@@ -23,7 +23,7 @@ e2e-*
 # 임시 파일
 .git-commit-msg.txt
 
-# Playwright MCP ���⹰
+# Playwright MCP    ⹰
 .playwright-mcp/
 
 # 로컬 참조 자료(실제 예산 데이터 포함 — 저장소 비공개 대상)
