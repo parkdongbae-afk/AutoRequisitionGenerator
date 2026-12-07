@@ -16,39 +16,40 @@ import * as platform from '../platform.js'
 function ExamplesModal({ onClose }) {
   const [tab, setTab] = useState('buy')
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/30">
-      <div className="max-h-[90%] w-[760px] max-w-full overflow-auto rounded-2xl bg-white shadow-2xl">
-        <div style={{ zoom: 1.5 }}>
-          <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3">
-            <h3 className="text-[14px] font-bold text-[#1E293B]">📖 품의 유형별 표준 작성 예시 참조</h3>
-            <button className="rounded px-2 py-0.5 text-[13px] text-[#94A3B8] hover:bg-[#F1F5F9]" onClick={onClose}>✕</button>
-          </div>
-          <div className="flex gap-2 px-4 pt-3">
-            {REQUISITION_TYPES.map(t => (
-              <button
-                key={t.id}
-                className={`rounded-t-lg px-3 py-1.5 text-[12.5px] font-bold transition-colors duration-150 ${
-                  tab === t.id ? 'bg-[#EEEDFE] text-[#4C3DE6]' : 'text-[#64748B] hover:bg-[#F1F5F9]'
-                }`}
-                onClick={() => setTab(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <div className="px-4 pb-4">
+    // 뷰포트 맞춤: 크기 제한은 zoom 없는 바깥 상자, 확대는 각 줄에 — 헤더·유형 탭·닫기 줄 고정, 예시 본문만 스크롤
+    <div className="modal-overlay fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/30" data-testid="examples-modal">
+      <div className="modal-panel w-[760px] rounded-2xl bg-white shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#E2E8F0] px-4 py-3" style={{ zoom: 1.5 }}>
+          <h3 className="text-[14px] font-bold text-[#1E293B]">📖 품의 유형별 표준 작성 예시 참조</h3>
+          <button className="rounded px-2 py-0.5 text-[13px] text-[#94A3B8] hover:bg-[#F1F5F9]" onClick={onClose}>✕</button>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2 px-4 pt-3" style={{ zoom: 1.5 }}>
+          {REQUISITION_TYPES.map(t => (
+            <button
+              key={t.id}
+              className={`rounded-t-lg px-3 py-1.5 text-[12.5px] font-bold transition-colors duration-150 ${
+                tab === t.id ? 'bg-[#EEEDFE] text-[#4C3DE6]' : 'text-[#64748B] hover:bg-[#F1F5F9]'
+              }`}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="modal-body">
+          <div className="px-4 pb-4" style={{ zoom: 1.5 }}>
             <pre className="whitespace-pre-wrap rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 text-[12.5px] leading-6 text-[#1E293B]">
 {EXAMPLES[tab]}
             </pre>
           </div>
-          <div className="flex justify-end border-t border-[#E2E8F0] px-4 py-3">
-            <button
-              className="rounded-md border border-[#E2E8F0] bg-white px-4 py-1.5 text-[12.5px] font-semibold text-[#334155] hover:bg-[#F1F5F9]"
-              onClick={onClose}
-            >
-              닫기 (Close)
-            </button>
-          </div>
+        </div>
+        <div className="flex shrink-0 justify-end border-t border-[#E2E8F0] px-4 py-3" style={{ zoom: 1.5 }}>
+          <button
+            className="rounded-md border border-[#E2E8F0] bg-white px-4 py-1.5 text-[12.5px] font-semibold text-[#334155] hover:bg-[#F1F5F9]"
+            onClick={onClose}
+          >
+            닫기 (Close)
+          </button>
         </div>
       </div>
     </div>

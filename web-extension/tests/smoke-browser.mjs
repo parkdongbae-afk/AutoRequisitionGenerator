@@ -519,6 +519,109 @@ try {
   await app.evaluate(() => { const s = window.__store.getState(); const d = s.docs.filter(x => x.ai).pop(); s.closeDoc(d.id) })
 
   // ====================================================================
+  // 모달 뷰포트 맞춤 — 창 크기 × 글자 배율에서 설정창·대화상자·이름 입력창이 화면 안에 들어오고
+  // 헤더(닫기)와 본문 끝(AI 카드 하단 버튼·안내문)에 닿을 수 있어야 한다(사용자 실측: 1000×1000·배율 1.5에서 상하 잘림)
+  // ====================================================================
+  {
+    const gridScale0 = await app.evaluate(() => window.__store.getState().gridFontScale)
+    const fitProbe = () => app.evaluate(() => {
+      const W = window.innerWidth, H = window.innerHeight
+      const r2 = (r) => ({ t: Math.round(r.top), b: Math.round(r.bottom), l: Math.round(r.left), r: Math.round(r.right) })
+      const inside = (r) => r.top >= -0.5 && r.bottom <= H + 0.5 && r.left >= -0.5 && r.right <= W + 0.5 && r.width > 0 && r.height > 0
+      const visibleAt = (el) => { // 요소 중심점이 실제로 그 요소(또는 자식)를 가리키는지 = 가려지지 않고 보임
+        const r = el.getBoundingClientRect()
+        if (!inside(r)) return false
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return !!hit && (hit === el || el.contains(hit))
+      }
+      const title = [...document.querySelectorAll('h2')].find(h => h.textContent.includes('⚙ 설정'))
+      const modal = document.querySelector('[data-testid=settings-modal]') || (title && title.closest('.rounded-2xl'))
+      const close = document.querySelector('[data-testid=settings-close]') || (title && title.parentElement.querySelector('button'))
+      const aiBtn = document.querySelector('[data-testid=ai-test]')
+      if (!modal || !close || !aiBtn) return { error: 'modal not found' }
+      const mRect = modal.getBoundingClientRect()
+      const head = { modal: inside(mRect), close: visibleAt(close), rect: r2(mRect) }
+      // 본문 끝까지 스크롤: AI 버튼의 가장 가까운 스크롤 조상(및 그 위 조상들)을 끝으로
+      for (let p = aiBtn.parentElement; p; p = p.parentElement) {
+        const cs = getComputedStyle(p)
+        if (/(auto|scroll)/.test(cs.overflowY) && p.scrollHeight > p.clientHeight) p.scrollTop = p.scrollHeight
+      }
+      const footer = document.querySelector('[data-testid=settings-footer]')
+      const tail = { ai: visibleAt(aiBtn), footer: footer ? inside(footer.getBoundingClientRect()) : null, close: visibleAt(close), modal: inside(modal.getBoundingClientRect()) }
+      return { W, H, head, tail }
+    })
+    const cases = []
+    for (const [w, h] of [[1000, 700], [1000, 1000], [480, 600]]) for (const s of [1, 1.5, 3]) cases.push([w, h, s])
+    const fails = []
+    for (const [w, h, s] of cases) {
+      await app.setViewport({ width: w, height: h })
+      await app.evaluate((v) => { window.__store.getState().setGridFontScale(v); window.__store.getState().setSettingsModal(true) }, s)
+      await app.waitForSelector('[data-testid=ai-test]', { timeout: 5000 })
+      await sleep(250)
+      const p = await fitProbe()
+      const ok = !p.error && p.head.modal && p.head.close && p.tail.ai && p.tail.footer !== false && p.tail.close && p.tail.modal
+      if (!ok) fails.push({ vp: `${w}x${h}`, s, p })
+      await app.evaluate(() => window.__store.getState().setSettingsModal(false))
+      await sleep(100)
+    }
+    check(`설정창 뷰포트 맞춤(${cases.length}케이스: 1000×700·1000×1000·480×600 × 글자 배율 1.0·1.5·3.0) — 모달 화면 안·닫기 버튼 보임·끝까지 스크롤 시 AI 카드 하단 버튼 보임`, fails.length === 0, fails.length ? fails.slice(0, 3) : `${cases.length}/${cases.length}`)
+    // 설정창 닫기 동작 유지: ✕ 버튼 클릭
+    await app.setViewport({ width: 1000, height: 700 })
+    await app.evaluate(() => window.__store.getState().setSettingsModal(true))
+    await app.waitForSelector('[data-testid=ai-test]', { timeout: 5000 })
+    await app.evaluate(() => { const t = [...document.querySelectorAll('h2')].find(h => h.textContent.includes('⚙ 설정')); (document.querySelector('[data-testid=settings-close]') || t.parentElement.querySelector('button')).click() })
+    await sleep(200)
+    check('설정창 ✕ 클릭 → 닫힘', await app.evaluate(() => !window.__store.getState().settingsModal && !document.querySelector('[data-testid=ai-section]')))
+    // 대화상자(DialogHost): 긴 메시지라도 화면 안·버튼 접근 가능, Esc 닫기 유지
+    const dlgFails = []
+    for (const [w, h] of [[1000, 700], [480, 600]]) {
+      await app.setViewport({ width: w, height: h })
+      await app.evaluate(() => window.__store.setState({ dialog: { title: '긴 안내', message: Array.from({ length: 60 }, (_, i) => `${i + 1}번째 줄 — 긴 메시지 테스트`).join('\n'), buttons: ['확인', '취소'], cancelIndex: 1, resolve: () => {} } }))
+      await sleep(200)
+      const d = await app.evaluate(() => {
+        const W = window.innerWidth, H = window.innerHeight
+        const box = document.querySelector('[data-testid=dialog] > div')
+        const btn = [...document.querySelectorAll('[data-testid=dialog] button')].pop()
+        const r = box.getBoundingClientRect(), b = btn.getBoundingClientRect()
+        const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+        return { box: r.top >= -0.5 && r.bottom <= H + 0.5 && r.left >= -0.5 && r.right <= W + 0.5, btn: b.top >= 0 && b.bottom <= H && (hit === btn || btn.contains(hit)), rect: [Math.round(r.top), Math.round(r.bottom), Math.round(r.left), Math.round(r.right)] }
+      })
+      if (!d.box || !d.btn) dlgFails.push({ vp: `${w}x${h}`, d })
+      await app.keyboard.press('Escape')
+      await sleep(150)
+      if (await app.evaluate(() => !!window.__store.getState().dialog)) { dlgFails.push({ vp: `${w}x${h}`, esc: 'not closed' }); await app.evaluate(() => window.__store.setState({ dialog: null })) }
+    }
+    check('대화상자(긴 메시지) 뷰포트 맞춤·하단 버튼 보임·Esc 닫기 (1000×700·480×600)', dlgFails.length === 0, dlgFails.length ? dlgFails : 'ok')
+    // 이름 입력창(TeacherNameModal 원본 재사용 — 래퍼 CSS로 맞춤): 작은 창에서도 화면 안·버튼 접근
+    const tnFails = []
+    for (const [w, h] of [[1000, 700], [480, 320]]) {
+      await app.setViewport({ width: w, height: h })
+      await app.evaluate(() => window.__store.getState().setTeacherNameModal(true))
+      await app.waitForSelector('input[placeholder="예: 홍길동"]', { timeout: 5000 })
+      await sleep(150)
+      const t = await app.evaluate(() => {
+        const W = window.innerWidth, H = window.innerHeight
+        const h2 = [...document.querySelectorAll('h2')].find(x => x.textContent.includes('이름을 입력해 주세요'))
+        const box = h2.closest('.rounded-2xl')
+        const close = h2.parentElement.querySelector('button')
+        const save = [...box.querySelectorAll('button')].find(b => b.textContent.includes('저장 후 엑셀에 저장'))
+        const r = box.getBoundingClientRect()
+        const inV = (x) => x.top >= -0.5 && x.bottom <= H + 0.5 && x.left >= -0.5 && x.right <= W + 0.5
+        const vis = (el) => { const b = el.getBoundingClientRect(); const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return inV(b) && !!hit && (hit === el || el.contains(hit)) }
+        const head = { box: inV(r), close: vis(close) }
+        for (let p = save.parentElement; p; p = p.parentElement) { const cs = getComputedStyle(p); if (/(auto|scroll)/.test(cs.overflowY) && p.scrollHeight > p.clientHeight) p.scrollTop = p.scrollHeight }
+        return { head, save: vis(save), close2: vis(close), box2: inV(box.getBoundingClientRect()), rect: [Math.round(r.top), Math.round(r.bottom), Math.round(r.left), Math.round(r.right)] }
+      })
+      if (!t.head.box || !t.head.close || !t.save || !t.close2 || !t.box2) tnFails.push({ vp: `${w}x${h}`, t })
+      await app.evaluate(() => window.__store.getState().setTeacherNameModal(false))
+      await sleep(100)
+    }
+    check('이름 입력창 뷰포트 맞춤·헤더 닫기·저장 버튼 접근 (1000×700·480×320)', tnFails.length === 0, tnFails.length ? tnFails : 'ok')
+    await app.evaluate((v) => window.__store.getState().setGridFontScale(v), gridScale0)
+    await app.setViewport({ width: 1600, height: 1000 })
+  }
+
+  // ====================================================================
   // 2단계 ③ 품의 개요 작성 — 별도 창(확장 팝업) 열기·메인 데이터 연동·사업관리카드 3단·USE.TXT·참고 자료 UI 없음
   // ====================================================================
   const reqTargetP = browser.waitForTarget(t => t.type() === 'page' && t.url().startsWith(`chrome-extension://${extId}/app.html#requisition`), { timeout: 15000 })
@@ -576,6 +679,30 @@ try {
   await sleep(300)
   const copyToast = await reqPage.evaluate(() => window.__store.getState().toasts.map(t => t.msg).join(' | '))
   check('[📋 품의 개요 복사] → 클립보드 복사 완료 토스트', /클립보드에 복사/.test(copyToast), copyToast)
+  // [📖 예시 자료 참조] 모달 — 작은 창에서도 화면 안·헤더 ✕·하단 [닫기] 보임, 닫기 동작
+  {
+    const exFails = []
+    for (const [w, h] of [[1000, 700], [480, 400]]) {
+      await reqPage.setViewport({ width: w, height: h })
+      await reqPage.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent.includes('예시 자료 참조')).click())
+      await sleep(200)
+      const e = await reqPage.evaluate(() => {
+        const W = window.innerWidth, H = window.innerHeight
+        const h3 = [...document.querySelectorAll('h3')].find(x => x.textContent.includes('표준 작성 예시'))
+        const box = h3.closest('.rounded-2xl')
+        const x = h3.parentElement.querySelector('button')
+        const closeBtn = [...box.querySelectorAll('button')].find(b => b.textContent.includes('닫기 (Close)'))
+        const inV = (r) => r.top >= -0.5 && r.bottom <= H + 0.5 && r.left >= -0.5 && r.right <= W + 0.5
+        const vis = (el) => { const b = el.getBoundingClientRect(); const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return inV(b) && !!hit && (hit === el || el.contains(hit)) }
+        return { box: inV(box.getBoundingClientRect()), x: vis(x), close: vis(closeBtn) }
+      })
+      if (!e.box || !e.x || !e.close) exFails.push({ vp: `${w}x${h}`, e })
+      await reqPage.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent.includes('닫기 (Close)')).click())
+      await sleep(150)
+      if (await reqPage.evaluate(() => [...document.querySelectorAll('h3')].some(x => x.textContent.includes('표준 작성 예시')))) exFails.push({ vp: `${w}x${h}`, close: 'not closed' })
+    }
+    check('예시 자료 모달 뷰포트 맞춤·✕/[닫기] 보임·닫기 동작 (1000×700·480×400)', exFails.length === 0, exFails.length ? exFails : 'ok')
+  }
   // 참고 자료(PDF)는 확장에서 제외 — 버튼·목록 UI가 없고 reference/ 리소스도 없어야 한다
   const refUi = await reqPage.evaluate(async () => {
     const buttons = [...document.querySelectorAll('button')].filter(b => b.textContent.includes('참고 자료')).length

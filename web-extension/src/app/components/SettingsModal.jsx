@@ -311,13 +311,16 @@ export default function SettingsModal() {
   const input = 'rounded-md border border-[#E2E8F0] bg-white px-2 py-1 text-[12.5px] text-[#1E293B] focus:border-[#5B4DFB] focus:outline-none'
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm">
-      <div className="max-h-[92vh] w-[640px] max-w-[94vw] overflow-auto rounded-2xl bg-white shadow-2xl" style={{ zoom: 1.4 }}>
-        <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3">
+    // 뷰포트 맞춤: CSS zoom은 vh/vw·px 길이까지 배율만큼 키우므로(예전 max-h 92vh × zoom 1.4 = 129vh → 상하 잘림)
+    // 크기 제한은 zoom 없는 바깥 상자(.modal-panel)가 맡고, 확대(zoom)는 헤더와 본문 내용에만 건다. 헤더 고정 + 본문 내부 스크롤.
+    <div className="modal-overlay fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm">
+      <div className="modal-panel w-[896px] rounded-2xl bg-white shadow-2xl" data-testid="settings-modal">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#E2E8F0] px-4 py-3" style={{ zoom: 1.4 }}>
           <h2 className="text-[15px] font-bold text-[#1E293B]">⚙ 설정</h2>
-          <button className="rounded px-2 py-0.5 text-[13px] text-[#94A3B8] hover:bg-[#F1F5F9]" onClick={() => setSettingsModal(false)}>✕</button>
+          <button className="rounded px-2 py-0.5 text-[13px] text-[#94A3B8] hover:bg-[#F1F5F9]" onClick={() => setSettingsModal(false)} data-testid="settings-close">✕</button>
         </div>
-        <div className="px-4 py-2 text-[12.5px] text-[#334155]">
+        <div className="modal-body" data-testid="settings-body">
+        <div className="px-4 pb-4 pt-2 text-[12.5px] text-[#334155]" style={{ zoom: 1.4 }}>
           <RulesUpdateSection />
           <div className={row}>
             <div>
@@ -360,10 +363,11 @@ export default function SettingsModal() {
             <input className={`${input} w-20 text-right`} type="number" step="0.05" min="1" max="3" value={gridFontScale} onChange={e => setGridFontScale(e.target.value)} />
           </div>
           <AiSection />
-          <div className="py-2.5 text-[11px] leading-relaxed text-[#64748B]">
+          <div className="py-2.5 text-[11px] leading-relaxed text-[#64748B]" data-testid="settings-footer">
             품의캡처 v{appVersion()} · 내장 쇼핑몰 규칙 {info.builtinCount}개{info.builtinVersion ? ` (규칙 세대 ${info.builtinVersion})` : ''} · 사용 가능 규칙 {rules.length}개<br />
             캡처·표·엑셀은 모두 이 PC의 브라우저 안에서만 처리되며 외부로 전송되지 않습니다. 예외: AI 이미지 추출을 쓰면 붙여넣은 이미지가 선택한 AI 제공사로, 규칙 업데이트 확인 시 규칙 JSON을 GitHub에서 받아옵니다(읽기 전용).
           </div>
+        </div>
         </div>
       </div>
     </div>

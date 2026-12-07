@@ -141,7 +141,7 @@ function MainApp() {
       </div>
       <StatusBar />
       {settingsModal && <SettingsModal />}
-      {teacherNameModal && <TeacherNameModal />}
+      {teacherNameModal && <div className="tn-modal-wrap"><TeacherNameModal /></div>}
       <DialogHost />
       <Toasts />
       {fileDrag && (

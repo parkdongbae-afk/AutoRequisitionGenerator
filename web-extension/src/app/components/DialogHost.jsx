@@ -18,13 +18,16 @@ export default function DialogHost() {
 
   if (!dialog) return null
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm" data-testid="dialog">
-      <div className="w-[460px] max-w-[92vw] rounded-2xl bg-white shadow-2xl" style={{ zoom: 1.4 }}>
+    // 뷰포트 맞춤: 크기 제한은 zoom 없는 바깥 상자(.modal-panel), 확대는 제목·본문·버튼 줄에만 — 긴 메시지는 본문만 스크롤
+    <div className="modal-overlay fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm" data-testid="dialog">
+      <div className="modal-panel w-[644px] rounded-2xl bg-white shadow-2xl">
         {dialog.title && (
-          <div className="border-b border-[#E2E8F0] px-4 py-3 text-[14px] font-bold text-[#1E293B]">{dialog.title}</div>
+          <div className="shrink-0 border-b border-[#E2E8F0] px-4 py-3 text-[14px] font-bold text-[#1E293B]" style={{ zoom: 1.4 }}>{dialog.title}</div>
         )}
-        <div className="whitespace-pre-line px-5 py-4 text-[13px] leading-relaxed text-[#334155]" data-testid="dialog-message">{dialog.message}</div>
-        <div className="flex justify-end gap-2 border-t border-[#F1F5F9] px-4 py-3">
+        <div className="modal-body">
+          <div className="whitespace-pre-line break-words px-5 py-4 text-[13px] leading-relaxed text-[#334155]" style={{ zoom: 1.4 }} data-testid="dialog-message">{dialog.message}</div>
+        </div>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-[#F1F5F9] px-4 py-3" style={{ zoom: 1.4 }}>
           {dialog.buttons.map((b, i) => (
             <button
               key={i}

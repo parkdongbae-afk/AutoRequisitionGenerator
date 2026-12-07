@@ -49,6 +49,47 @@ html, body, #root {
 tr.excel-source td:first-child{box-shadow:inset 3px 0 0 #94a3b8}
 tr.active-row td{background:#EEEDFE !important}
 
+/* ---- 모달 뷰포트 맞춤 ----
+   CSS zoom은 px뿐 아니라 vh/vw 길이도 배율만큼 키운다(Chrome 128+ 표준 zoom). 그래서 크기 제한은 zoom이 없는
+   바깥 상자에 두고(퍼센트·dvh), 확대는 안쪽 내용에만 건다. 오버레이 여백 안에서 패널 최대 = 100%. */
+.modal-overlay {
+  padding: 12px;
+  box-sizing: border-box;
+}
+.modal-panel {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* 원본(app/) TeacherNameModal 재사용 래퍼 — 원본은 zoom 1.5 상자에 높이 제한이 없어 작은 창/브라우저 확대에서 넘친다.
+   퍼센트 제한은 zoom 배율이 곱해지지 않으므로 오버레이(여백 포함) 안에 맞추고, 상자 안에서 스크롤 + 헤더 고정 */
+.tn-modal-wrap > .fixed {
+  padding: 12px;
+  box-sizing: border-box;
+}
+.tn-modal-wrap > .fixed > div {
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tn-modal-wrap > .fixed > div > div:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #fff;
+}
+
 @media (max-width: 1100px) {
   .app-main { padding-left: 8px; padding-right: 8px; gap: 8px; }
   .app-header { padding-left: 10px; padding-right: 10px; }
