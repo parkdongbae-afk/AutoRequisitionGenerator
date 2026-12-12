@@ -1,4 +1,4 @@
-# 품의캡처 v2.1.1 — Chrome 웹 스토어 개발자 대시보드 입력 내용
+# 품의캡처 v2.1.2 — Chrome 웹 스토어 개발자 대시보드 입력 내용
 
 대시보드: <https://chrome.google.com/webstore/devconsole> → 품의캡처 항목(없으면 [새 항목]).
 아래 순서는 대시보드 왼쪽 메뉴 순서와 같다. 따옴표 없는 본문은 그대로 복사해 붙여 넣으면 된다.
@@ -11,8 +11,8 @@
 
 | 항목 | 넣을 것 |
 |---|---|
-| 업로드 파일 | `web-extension/release/pumui-capture-v2.1.1.zip` (`npm run build` → `npm run pack`으로 생성) |
-| 버전 | 2.1.1 — 이미 올린 버전보다 커야 한다. 반려 후 다시 올릴 때도 `manifest.json`·`package.json` 버전을 올려야 한다(2.1.1 …) |
+| 업로드 파일 | `web-extension/release/pumui-capture-v2.1.2.zip` (`npm run build` → `npm run pack`으로 생성) |
+| 버전 | 2.1.2 — 이미 올린 버전보다 커야 한다. 반려 후 다시 올릴 때도 `manifest.json`·`package.json` 버전을 올려야 한다(2.1.2 …) |
 
 업로드 후 "패키지" 탭에서 권한 목록이 아래와 같은지 확인한다.
 
@@ -128,7 +128,7 @@
 `web-extension/PRIVACY.md`를 공개 주소로 올린 뒤 그 주소를 넣는다. 예:
 `https://github.com/parkdongbae-afk/AutoRequisitionGenerator/blob/main/web-extension/PRIVACY.md`
 
-v2.1.1에서 "K-에듀파인 입력 (선택 기능)" 항목이 추가됐으므로 **제출 전에 갱신본을 먼저 올려야** 한다(주소가 같으면 대시보드 입력은 그대로).
+v2.1.2에서 "K-에듀파인 입력 (선택 기능)" 항목이 추가됐으므로 **제출 전에 갱신본을 먼저 올려야** 한다(주소가 같으면 대시보드 입력은 그대로).
 
 ---
 

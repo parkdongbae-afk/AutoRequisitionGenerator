@@ -1,7 +1,7 @@
 {
   "name": "pumui-capture-web-extension",
   "private": true,
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "품의캡처 v2 — exe 없이 확장만으로 캡처·추출·엑셀 저장",
   "type": "module",
   "scripts": {

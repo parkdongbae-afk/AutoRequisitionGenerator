@@ -338,6 +338,17 @@ export const useStore = create((set, get) => ({
     if (!rows.length) { get().toast('에듀파인에 입력할 품목이 없습니다', 'warn'); return }
     const loc = await get().edufineLocate('items')
     if (!loc) return
+    // 예산내역이 비어 있으면 품목을 넣지 않는다(에듀파인은 예산을 고른 뒤에 품목 행을 만든다)
+    if (loc.found.budgetRows === 0) {
+      const i = await get().showDialog({
+        title: '에듀파인 입력',
+        message: '예산선택을 먼저 해주세요.\n\n품의등록 화면의 예산내역이 비어 있습니다.\n[예산선택]으로 예산을 고른 뒤 다시 [에듀파인 입력]을 눌러 주세요.',
+        buttons: ['에듀파인 창 보기', '닫기'],
+        cancelIndex: 1
+      })
+      if (i === 0) await edufine.focusEdufine(loc)
+      return
+    }
     if (loc.found.existingRows > 0) {
       const i = await get().showDialog({
         title: '에듀파인 입력',

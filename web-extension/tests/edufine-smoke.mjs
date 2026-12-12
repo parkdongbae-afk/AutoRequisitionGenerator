@@ -77,7 +77,18 @@ function mkGrid(form, id, dsid, head, body) {
   })
 }
 const mock = window.__mock = { addClicks: 0, budgetPicked: null, saveClicks: 0 }
+// 전에 열어 둔 품의등록 화면(13행 입력됨) — 지금 화면 뒤에 가려져 있다. 이 화면의 표를 잡으면 안 된다
+const stale = mkForm('mainframe.old.form')
+stale.el.style.cssText = 'position:absolute;top:0;left:0;z-index:-1'
+stale.objects.ds_item = new DS(['SEQ', 'ITEM_NM', 'STD', 'UNIT', 'QTY', 'UPRC', 'AMT'])
+for (let i = 0; i < 13; i++) { const r = stale.objects.ds_item.addRow(); stale.objects.ds_item.setColumn(r, 'ITEM_NM', '옛 품목 ' + i) }
+mkGrid(stale, 'grd_item', 'ds_item',
+  [{ text: '순번', col: 0 }, { text: '*내용', col: 1 }, { text: '수량', col: 2 }, { text: '예상단가', col: 3 }],
+  [{ text: 'bind:SEQ', col: 0 }, { text: 'bind:ITEM_NM', col: 1 }, { text: 'bind:QTY', col: 2 }, { text: 'bind:UPRC', col: 3 }])
 const form = mkForm('mainframe.work.form')
+form.el.style.cssText = 'position:relative;background:#fff'
+form.objects.ds_bgt = new DS(['BIZ_NM', 'DTL_NM', 'ACCT_NM', 'CALC'])
+mock.pickBudget = () => { const r = form.objects.ds_bgt.addRow(); form.objects.ds_bgt.setColumn(r, 'BIZ_NM', '학교운영지원'); form.objects.ds_bgt.setColumn(r, 'DTL_NM', '행정실운영') }
 form.objects.ds_master = new DS(['TITLE', 'SUMRY'])
 form.objects.ds_master.addRow()
 form.objects.ds_item = new DS(['SEQ', 'ITEM_NM', 'STD', 'UNIT', 'QTY', 'UPRC', 'AMT'])
@@ -87,7 +98,8 @@ mk(form, 'Edit', 'edt_title', '<input id="mainframe.work.form.edt_title:input">'
 mk(form, 'Static', 'sta_sum', '<span>개요</span>', { text: '개요' })
 mk(form, 'TextArea', 'txa_sum', '<textarea id="mainframe.work.form.txa_sum:textarea"></textarea>', { set_value(v) { this.value = v; document.getElementById('mainframe.work.form.txa_sum:textarea').value = v } }); br(form)
 form.binds.push({ compid: 'edt_title', propid: 'value', datasetid: 'ds_master', columnid: 'TITLE' }, { compid: 'txa_sum', propid: 'value', datasetid: 'ds_master', columnid: 'SUMRY' })
-mk(form, 'Button', 'btn_budget', '<button>예산선택</button>', { text: '예산선택', click() { setTimeout(openBudget, 300) } })
+mk(form, 'Button', 'btn_budget', '<button>예산선택</button>', { text: '예산선택', click() { setTimeout(openBudget, 300) } }); br(form)
+mkGrid(form, 'grd_bgt', 'ds_bgt', [{ text: '상태', col: 0 }, { text: '세부사업', col: 1 }, { text: '세부항목', col: 2 }, { text: '원가통계비목', col: 3 }, { text: '산출내역', col: 4 }], [{ text: '', col: 0 }, { text: 'bind:BIZ_NM', col: 1 }, { text: 'bind:DTL_NM', col: 2 }, { text: 'bind:ACCT_NM', col: 3 }, { text: 'bind:CALC', col: 4 }]); br(form)
 const sub = mkForm('mainframe.work.form.divAuth2.form')
 form.el.appendChild(sub.el); sub.el.style.display = 'inline-block'
 form.components.push({ _type_name: 'Div', id: 'divAuth2', name: 'divAuth2', _unique_id: 'mainframe.work.form.divAuth2', _control_element: { handle: sub.el }, visible: true, form: sub })
@@ -111,7 +123,7 @@ function openBudget() {
   mk(pf, 'Button', 'btn_ok', '<button>확인</button>', { text: '확인', click() { mock.budgetPicked = Object.assign({ row: ds.rowposition }, ds.rows[ds.rowposition]) } })
   popups.push({ form: pf })
 }
-window.nexacro = { getApplication() { return { mainframe: { frame: { form } } } }, getPopupFrames() { return popups } }
+window.nexacro = { getApplication() { return { mainframe: { form: stale, frame: { form } } } }, getPopupFrames() { return popups } }
 // 실제 에듀파인처럼 같은 nexacro 객체를 함께 쓰는 내부 프레임 — 입력이 프레임마다 실행되면 두 번 들어간다
 const inner = document.createElement('iframe'); inner.style.cssText = 'width:10px;height:10px;border:0'; document.body.appendChild(inner); inner.contentWindow.nexacro = window.nexacro
 </script></body></html>`
@@ -188,6 +200,12 @@ try {
   variant = MOCK_NX
   await edu.goto(EDU_URL, { waitUntil: 'domcontentloaded' })
   await app.bringToFront()
+  await app.click('[data-testid=send-edufine]')
+  const m3a = await dialogText(app)
+  const st3a = await edu.evaluate(() => ({ n: window.nexacro.getApplication().mainframe.frame.form.objects.ds_item.rows.length, adds: window.__mock.addClicks, old: window.nexacro.getApplication().mainframe.form.objects.ds_item.rows.length }))
+  check('예산내역이 비어 있음 → "예산선택을 먼저 해주세요" 안내, 품목은 넣지 않음(가려진 옛 화면의 13행은 세지 않음)', /예산선택을 먼저 해주세요/.test(m3a) && !/이미 \d+행/.test(m3a) && st3a.n === 0 && st3a.adds === 0 && st3a.old === 13, { m3a: m3a.slice(0, 40), st3a })
+  await dialogClick(app, '닫기')
+  await edu.evaluate(() => window.__mock.pickBudget())
   await app.click('[data-testid=send-edufine]')
   const m3 = await dialogText(app)
   const st3 = await edu.evaluate(() => ({ rows: window.nexacro.getApplication().mainframe.frame.form.objects.ds_item.rows, mock: window.__mock }))
