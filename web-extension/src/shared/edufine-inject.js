@@ -16,7 +16,7 @@ export async function edufineAgent(cmd, payload) {
     href: String(location.href).slice(0, 200),
     top: window === window.top,
     framework: 'dom',
-    found: { title: false, overview: false, itemGrid: false, existingRows: 0, budgetButton: false, budgetGrid: false, menuText: false },
+    found: { title: false, overview: false, itemGrid: false, existingRows: 0, budgetRows: null, budgetButton: false, budgetGrid: false, menuText: false },
     steps: []
   }
   const step = (key, ok, msg) => { out.steps.push({ key, ok: !!ok, msg: String(msg || '') }) }
@@ -46,6 +46,24 @@ export async function edufineAgent(cmd, payload) {
     return true
   }
 
+  // 다른 화면에 가려져 있는지 — 에듀파인은 열어 둔 업무 화면을 같은 자리에 겹쳐 두므로, 크기만으로는 지금 보이는 화면인지 알 수 없다.
+  // true=맨 위에 보임, false=다른 것에 가려짐, null=화면 밖이라 알 수 없음
+  const onTop = (el) => {
+    const r = rectOf(el)
+    if (!r) return null
+    const x0 = Math.max(r.left, 0), x1 = Math.min(r.right, window.innerWidth), y0 = Math.max(r.top, 0), y1 = Math.min(r.bottom, window.innerHeight)
+    if (x1 - x0 < 2 || y1 - y0 < 2) return null
+    let seen = false
+    for (const [fx, fy] of [[0.5, 0.5], [0.2, 0.3], [0.8, 0.7]]) {
+      let hit = null
+      try { hit = document.elementFromPoint(x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy) } catch (e) {}
+      if (!hit) continue
+      seen = true
+      if (el.contains(hit)) return true
+    }
+    return seen ? false : null
+  }
+
   // 화면에 보이는 글자 → 그 글자를 담은 요소(라벨 후보)
   const textElements = (targets) => {
     const hits = []
@@ -57,7 +75,7 @@ export async function edufineAgent(cmd, payload) {
       const t = norm(n.nodeValue).replace(/[:：*]/g, '')
       if (!t || !set.has(t)) continue
       const el = n.parentElement
-      if (el && visible(el)) hits.push(el)
+      if (el && visible(el) && onTop(el) !== false) hits.push(el)
     }
     return hits
   }
@@ -67,7 +85,7 @@ export async function edufineAgent(cmd, payload) {
     const lab = textElements(labels)
     if (!lab.length) return null
     const fields = [...document.querySelectorAll(wantTextarea ? 'textarea' : 'input, textarea')].filter(f => {
-      if (!visible(f)) return false
+      if (!visible(f) || onTop(f) === false) return false
       if (f.tagName === 'INPUT' && !/^(text|search|)$/i.test(f.getAttribute('type') || '')) return false
       return true
     })
@@ -200,17 +218,20 @@ export async function edufineAgent(cmd, payload) {
     return cols
   }
   const headTexts = (map) => map.head.map(h => h.text).filter(Boolean)
+  const compOnTop = (c) => { const h = handleOf(c); return h ? onTop(h) : null }
+  // 품의등록을 여러 번 열었으면 표가 여러 개다 — 지금 맨 위에 보이는 화면의 표를 고른다(가려진 화면의 표는 제외)
   const findItemGrid = () => {
+    const list = []
     for (const rec of comps) {
       if (!/Grid/i.test(rec.type) || !compVisible(rec.comp)) continue
       const map = gridMap(rec.comp)
       const cols = columnsFor(map)
       if (cols.name && cols.qty && cols.price) {
         const ds = gridDs(rec)
-        if (ds) return { rec, map, cols, ds }
+        if (ds) list.push({ rec, map, cols, ds, top: compOnTop(rec.comp) })
       }
     }
-    return null
+    return list.find(g => g.top === true) || list.find(g => g.top !== false) || null
   }
   const findBudgetGrids = () => {
     const list = []
@@ -220,12 +241,12 @@ export async function edufineAgent(cmd, payload) {
       const texts = headTexts(map).join('|')
       if (/세부사업/.test(texts) && /(세부항목|통계비목|산출내역|목\b|예산액|잔액)/.test(texts)) {
         const ds = gridDs(rec)
-        if (ds) list.push({ rec, map, ds })
+        if (ds && compOnTop(rec.comp) !== false) list.push({ rec, map, ds })
       }
     }
     return list
   }
-  const buttonsIn = (form, test) => comps.filter(r => /Button/i.test(r.type) && (!form || r.form === form) && compVisible(r.comp) && test(norm(r.comp.text)))
+  const buttonsIn = (form, test) => comps.filter(r => /Button/i.test(r.type) && (!form || r.form === form) && compVisible(r.comp) && compOnTop(r.comp) !== false && test(norm(r.comp.text)))
   const nearest = (list, anchor) => {
     const ar = anchor && rectOf(anchor)
     if (!ar || list.length < 2) return list[0] || null
@@ -310,6 +331,10 @@ export async function edufineAgent(cmd, payload) {
     let n = 0
     for (let r = 0, c = rowCount(itemGrid.ds); r < c; r++) if (norm(getCol(itemGrid.ds, r, itemGrid.cols.name))) n++
     out.found.existingRows = n
+    // 같은 품의등록 화면의 예산내역 표(품목 표와 같은 화면 아래) — 비어 있으면 예산선택 전이다
+    const formUid = itemGrid.rec.uid.slice(0, itemGrid.rec.uid.lastIndexOf('.') + 1)
+    const bg = findBudgetGrids().find(g => g.rec.uid.startsWith(formUid))
+    if (bg) out.found.budgetRows = rowCount(bg.ds)
   }
   out.found.budgetButton = isNx ? buttonsIn(null, t => BUDGET_BTN.test(t)).length > 0 : false
   out.found.budgetGrid = isNx ? findBudgetGrids().length > 0 : false
@@ -321,6 +346,7 @@ export async function edufineAgent(cmd, payload) {
   if (cmd === 'items') {
     const rows = (payload && payload.rows) || []
     if (!itemGrid) { step('items', false, '품목내역 표(품명·수량·단가)를 찾지 못했습니다'); return out }
+    if (out.found.budgetRows === 0) { step('items', false, '예산내역이 비어 있습니다 — 예산선택을 먼저 해 주세요'); return out }
     const { rec, cols, ds } = itemGrid
     // [행추가]는 표와 다른 하위 영역(divAuth2 등)에 있다 — 표가 속한 화면(form) 아래의 버튼 중 표 바로 위의 것
     const formUid = rec.uid.slice(0, rec.uid.lastIndexOf('.') + 1)
