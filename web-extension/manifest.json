@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "품의캡처",
-  "version": "2.0.0",
-  "description": "주문/장바구니 화면을 캡처해 품목을 추출하고 품목내역(통합).xls·품의 개요를 만듭니다. 설치 프로그램 없이 확장만으로 동작합니다. Chrome·Edge·웨일 호환.",
+  "version": "2.1.1",
+  "description": "주문/장바구니 화면을 캡처해 품목을 추출하고 품목내역(통합).xls·품의 개요를 만들고 K-에듀파인 품의등록 화면에 입력합니다. 설치 프로그램 없이 확장만으로 동작합니다. Chrome·Edge·웨일 호환.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -19,7 +19,24 @@
   "optional_host_permissions": [
     "https://generativelanguage.googleapis.com/*",
     "https://api.anthropic.com/*",
-    "https://api.openai.com/*"
+    "https://api.openai.com/*",
+    "https://klef.sen.go.kr/*",
+    "https://klef.pen.go.kr/*",
+    "https://klef.dge.go.kr/*",
+    "https://klef.ice.go.kr/*",
+    "https://klef.gen.go.kr/*",
+    "https://klef.dje.go.kr/*",
+    "https://klef.use.go.kr/*",
+    "https://klef.sje.go.kr/*",
+    "https://klef.goe.go.kr/*",
+    "https://klef.gwe.go.kr/*",
+    "https://klef.cbe.go.kr/*",
+    "https://klef.cne.go.kr/*",
+    "https://klef.jbe.go.kr/*",
+    "https://klef.jne.go.kr/*",
+    "https://klef.gbe.go.kr/*",
+    "https://klef.gne.go.kr/*",
+    "https://klef.jje.go.kr/*"
   ],
   "action": {
     "title": "품의캡처 — 현재 화면 캡처",

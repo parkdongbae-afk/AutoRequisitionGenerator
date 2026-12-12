@@ -17,7 +17,7 @@ const OUT_DIR = path.dirname(OUT)
 // ---- 배포 검사 ----
 const problems = []
 if (manifest.host_permissions && manifest.host_permissions.length) problems.push(`host_permissions가 있습니다: ${manifest.host_permissions.join(', ')}`)
-if (manifest.version !== '2.0.0') problems.push(`manifest 버전이 2.0.0이 아닙니다: ${manifest.version}`)
+if (!/^\d+\.\d+\.\d+$/.test(manifest.version)) problems.push(`manifest 버전 형식이 x.y.z가 아닙니다: ${manifest.version}`)
 
 const files = []
 const walk = (dir) => {

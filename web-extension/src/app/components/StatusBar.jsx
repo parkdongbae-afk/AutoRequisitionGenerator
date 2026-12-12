@@ -16,6 +16,7 @@ export default function StatusBar() {
   const setRoundMode = useStore(s => s.setRoundMode)
   const excelFileName = useStore(s => s.excelFileName)
   const openRequisition = useStore(s => s.openRequisition)
+  const sendItemsToEdufine = useStore(s => s.sendItemsToEdufine)
   const fsa = supportsFileSystemAccess()
 
   const itemCount = docs.reduce((n, d) => n + d.rows.length, 0)
@@ -67,6 +68,14 @@ export default function StatusBar() {
             다른 이름으로…
           </button>
         )}
+        <button
+          className="rounded-[10px] bg-[#EEEDFE] px-5 py-2 text-[12.5px] font-bold text-[#5B4DFB] transition-all duration-150 hover:scale-[1.02] hover:bg-[#E0DCFD] active:scale-[1.0] active:bg-[#D5CFFC]"
+          data-testid="send-edufine"
+          onClick={e => sendItemsToEdufine({ diagnose: e.shiftKey })}
+          title="열려 있는 K-에듀파인 품의등록 화면의 품목내역에 현재 표(엑셀에 저장되는 내용)를 자동 입력합니다 — 저장은 에듀파인에서 직접 누릅니다. Shift+클릭: 화면 진단 파일 저장"
+        >
+          에듀파인 입력
+        </button>
         <button
           className="rounded-[10px] bg-[#EEEDFE] px-5 py-2 text-[12.5px] font-bold text-[#5B4DFB] transition-all duration-150 hover:scale-[1.02] hover:bg-[#E0DCFD] active:scale-[1.0] active:bg-[#D5CFFC]"
           data-testid="open-requisition"
