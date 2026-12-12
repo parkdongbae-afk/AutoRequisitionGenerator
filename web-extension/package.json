@@ -1,7 +1,7 @@
 {
   "name": "pumui-capture-web-extension",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.1",
   "description": "품의캡처 v2 — exe 없이 확장만으로 캡처·추출·엑셀 저장",
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "test:excel": "node tests/excel-compat.mjs",
     "test:smoke": "node tests/smoke-browser.mjs",
     "test:phase2": "node tests/phase2-units.mjs",
+    "test:edufine": "node tests/edufine-smoke.mjs",
     "pack": "node scripts/pack.mjs"
   },
   "dependencies": {

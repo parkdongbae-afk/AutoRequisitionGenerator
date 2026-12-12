@@ -1,4 +1,4 @@
-# 품의캡처 v2.0.0 — exe 없이 동작하는 Chrome 확장 (1·2단계)
+# 품의캡처 v2.1.1 — exe 없이 동작하는 Chrome 확장 (1·2단계 + 에듀파인 입력)
 
 툴바 아이콘을 누르면 현재 탭을 캡처해 IndexedDB에 저장하고, 확장 전용 앱 탭(`app.html`)에서 미리보기·품목표 편집·엑셀 저장까지 처리한다.
 2단계에서 exe의 **품의 개요 작성**, **AI 이미지 추출**, **규칙 깃허브 업데이트**를 이식했다.
@@ -15,6 +15,20 @@
 | AI 이미지 추출 | 앱 화면 어디서나 Ctrl+V(이미지) | 원본 v1.51.2 흐름: 즉시 이미지 탭 생성(⏳·🤖 추출 중 칩) → 응답 시 같은 탭에 행 채움, 규격 폴백(deriveSpec). 원본 `ai-extract.js`를 수정 없이 앱 페이지에서 fetch로 호출 |
 | AI 설정 | ⚙ 설정 → 🤖 AI 이미지 추출 | 제공사(Gemini/Claude/ChatGPT)·제공사별 키·모델·[🔗 연결 확인]·Gemini [🔄 모델 목록]. 키는 `chrome.storage.local` |
 | 규칙 업데이트 | ⚙ 설정 → 규칙 버전 배너 + 🛒 규칙 업데이트 | 원본과 같은 raw URL에서 rules.json을 받아 같은 검증(형식·다운그레이드 가드·불량 규칙 invalid)·병합(같은 id는 builtin 자리에서 교체) 적용. 받은 규칙은 IndexedDB kv `userRules`에 보관 → 시작 시 `engine.setUserRules()`로 `/userData/rules`에 주입. 설정을 열 때 조용히 자동 확인(실패 시 이전 성공 상태 보존) |
+
+## 에듀파인 입력 (v2.1.0)
+
+| 버튼 | 동작 |
+|---|---|
+| 하단 상태바 [에듀파인 입력] | 현재 품목표([엑셀에 저장]과 같은 행·단가 올림)를 열려 있는 K-에듀파인 품의등록 화면의 품목내역에 입력 |
+| 품의 개요 창 [🏫 에듀파인 입력] | 제목(입력 제목 + 유형)·예산 선택(3번의 세부사업·세부항목·산출내역)·개요(Live Editor)를 품의등록 화면에 입력 |
+
+- 구현: `src/app/edufine.js`(권한·탭 찾기·결과) + `src/shared/edufine-inject.js`(에듀파인 탭 MAIN world에 주입되는 자기완결 함수). 서비스워커는 관여하지 않는다.
+- 권한: `optional_host_permissions`의 `https://klef.<시도>.go.kr/*` 17곳 — 버튼을 처음 누를 때 한 번 요청. `tabs` 권한 없음(호스트 권한으로 `tabs.query({url})`).
+- 품의등록 화면을 찾지 못하면 "품의등록 창을 열어 주세요" 안내. 저장·결재요청은 누르지 않는다(누르는 것: [행추가]류, [예산선택]류, 예산 선택 창의 [확인]).
+- **Shift+클릭 = 화면 진단 파일 저장**(`에듀파인_화면진단_MMDD_HHMM.json`, 입력된 값 제외·구조만).
+- **실제 화면 미검증**: 품의등록 화면은 인증서 로그인 뒤라 개발 중 열어 보지 못했다. 화면 인식은 nexacro 컴포넌트·데이터셋 API와 화면 글자(제목·개요·품명·수량·단가·세부사업…)를 기준으로 한 추정이며, `tests/edufine-smoke.mjs`는 그 가정으로 만든 모의 화면에서만 통과한다. 실제 화면에서 인식이 안 되면 진단 파일로 `edufine-inject.js`의 라벨·머리글 규칙을 맞춘다.
+- 스토어 등록 정보: `STORE.md`.
 
 ## 설치 (압축해제 로드)
 
@@ -69,7 +83,8 @@ web-extension/
 npm run build                 # dist/ 생성
 npm test                      # 추출 동등성 + 엑셀 호환 + 2단계 단위 + 브라우저 스모크 (node tests/run-all.mjs [--quick])
 npm run test:phase2           # AI(원본 test-ai-extract 케이스 + fetch 스텁 3사)·사업관리카드(원본 파서 동등)·규칙 업데이트 검증 — 네트워크 없음
-npm run pack                  # dist → release/pumui-capture-v2.0.0.zip
+npm run test:edufine          # 모의 K-에듀파인 화면에서 [에듀파인 입력] 2종·안내·진단 파일 검증 (샘플 저장소 불필요)
+npm run pack                  # dist → release/pumui-capture-v<버전>.zip
 npm run test:extract          # 샘플 전체: 원본 엔진(Node) vs 확장 엔진(브라우저 번들) 결과 비교. --no-sweep 으로 규칙×샘플 교차 생략
 npm run test:excel            # 엑셀 바이트 비교 + loadExcelFull 판독 + autoselect 확장 파서 판독
 npm run test:smoke            # Chromium에 dist 로드 → 캡처·앱 탭·파일 열기·저장·복원 (--no-build)
@@ -105,6 +120,7 @@ npm run test:smoke            # Chromium에 dist 로드 → 캡처·앱 탭·파
 | `scripting` | 아이콘을 누른 탭에서 체크된 상품만 담긴 화면 HTML을 직렬화하는 캡처 스크립트를 1회 실행합니다. |
 | `storage` | 교원 성함·화면 배율·AI 제공사와 API 키·규칙 업데이트 주소 등 설정을 이 브라우저에 저장합니다. |
 | `unlimitedStorage` | 캡처 원본(수십 MB MHTML)과 작업 중인 품목표를 IndexedDB에 보관해 탭을 닫았다 열어도 복원하기 위해 필요합니다. |
+| optional host: `klef.<시도>.go.kr` 17곳 | 사용자가 [에듀파인 입력]을 누를 때만 요청합니다. 사용자가 열어 둔 K-에듀파인 품의등록 화면에 품목·제목·예산 선택·개요를 입력하기 위해 필요하며, 저장·결재요청은 누르지 않습니다. |
 | optional host: `generativelanguage.googleapis.com`·`api.anthropic.com`·`api.openai.com` | 사용자가 AI 이미지 추출을 켜고 [저장]/[연결 확인]을 누를 때만 선택한 제공사 하나에 대해 요청합니다. 붙여넣은 스크린샷을 그 제공사 API로 보내 품목을 추출합니다. |
 
 원격 코드: 없음(모든 스크립트는 패키지에 포함, eval 없음). 규칙 업데이트는 GitHub raw의 **JSON 데이터**만 받으며 `raw.githubusercontent.com`이 CORS(`Access-Control-Allow-Origin: *`)를 허용해 호스트 권한 없이 동작한다(2026-12-07 실측).

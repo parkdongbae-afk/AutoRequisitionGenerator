@@ -10,7 +10,8 @@ const steps = [
   ['추출 동등성', 'extract-equivalence.mjs', quick ? ['--no-sweep'] : []],
   ['엑셀 호환', 'excel-compat.mjs', []],
   ['2단계 단위(AI·사업관리카드·규칙 업데이트)', 'phase2-units.mjs', []],
-  ['브라우저 스모크', 'smoke-browser.mjs', []]
+  ['브라우저 스모크', 'smoke-browser.mjs', []],
+  ['에듀파인 입력(모의 화면)', 'edufine-smoke.mjs', ['--no-build']]
 ]
 const summary = []
 for (const [name, file, args] of steps) {

@@ -7,7 +7,7 @@ const ext = globalThis.chrome ?? globalThis.whale ?? globalThis.browser
 const hasStorage = !!(ext && ext.storage && ext.storage.local)
 
 export function appVersion() {
-  try { return ext.runtime.getManifest().version } catch { return '2.0.0' }
+  try { return ext.runtime.getManifest().version } catch { return '2.1.1' }
 }
 
 export async function getSettings() {

@@ -370,6 +370,18 @@ export default function RequisitionPage() {
     toast('품의 개요가 클립보드에 복사되었습니다.', 'ok')
   }
 
+  // 에듀파인 품의등록 화면에 제목·예산 선택·개요를 입력한다(Shift+클릭 = 화면 진단 파일 저장)
+  const sendToEdufine = (e) => {
+    const t = title.trim()
+    const acc = typeId === 'buy' && budget ? accounts[aIdx] : null
+    return useStore.getState().sendOverviewToEdufine({
+      title: t ? `${t} ${type.label}` : '',
+      budget: acc ? { business: businesses[bIdx].name, item: items[iIdx].name, account: acc.name, detail: acc.detail || '' } : null,
+      overview: editorText,
+      diagnose: !!(e && e.shiftKey)
+    })
+  }
+
   const saveUseTxt = async () => {
     const res = await platform.saveTextFile(editorText, 'USE.TXT')
     if (!res || res.canceled) return
@@ -732,6 +744,14 @@ export default function RequisitionPage() {
                   title="완성된 품의 개요 전체를 클립보드에 복사"
                 >
                   📋 품의 개요 복사
+                </button>
+                <button
+                  className="rounded-md border border-[#DDD9FC] bg-[#EEEDFE] px-4 py-2 text-[12.5px] font-bold text-[#4C3DE6] hover:bg-[#DDD9FC]"
+                  onClick={sendToEdufine}
+                  data-testid="req-send-edufine"
+                  title="열려 있는 K-에듀파인 품의등록 화면에 제목·예산 선택(3번에서 고른 세부사업·세부항목·산출내역)·개요를 자동 입력합니다 — 저장은 에듀파인에서 직접 누릅니다. Shift+클릭: 화면 진단 파일 저장"
+                >
+                  🏫 에듀파인 입력
                 </button>
                 <button
                   className="rounded-md border border-[#DDD9FC] bg-[#EEEDFE] px-4 py-2 text-[12.5px] font-bold text-[#4C3DE6] hover:bg-[#DDD9FC]"

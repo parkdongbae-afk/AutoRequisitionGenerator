@@ -11,7 +11,20 @@ import {
 import { AI_PROVIDER_DEFAULTS, aiExtractFromSettings } from './ai.js'
 import * as db from '../shared/db.js'
 import * as platform from './platform.js'
+import * as edufine from './edufine.js'
 import { releasePreview } from './preview.js'
+
+// 엑셀 저장·에듀파인 입력이 함께 쓰는 내보내기 행 — 단가 올림 선택 반영(배송비 제외)
+function exportRows(docs, roundMode) {
+  return docs.flatMap(d => d.rows.map(r => {
+    const price = r.isShipping ? (r.roundedPrice || 0) : roundUnitPrice(r.roundedPrice || 0, roundMode)
+    return {
+      name: r.name, spec: r.spec, unit: r.unit, qty: r.qty, price, isShipping: !!r.isShipping,
+      productUrl: r.productUrl || '', option: r.option || '', productKey: r.productKey || null,
+      mallName: d.mallName, rowId: r.key
+    }
+  }))
+}
 
 let seq = 1
 const nextRowKey = () => `r${seq++}`
@@ -276,6 +289,76 @@ export const useStore = create((set, get) => ({
       })
     } catch {}
     set({ ready: true })
+  },
+
+  // ---- K-에듀파인 품의등록 자동 입력 ----
+  // 권한 요청은 클릭 제스처 안에서 await 전에 해야 하므로 각 액션의 첫 줄에서 부른다.
+  // 저장·결재요청은 하지 않는다 — 값만 넣고 사용자가 화면에서 확인한 뒤 직접 저장한다.
+  async edufineLocate(need) {
+    const loc = await edufine.locateEdufine(need)
+    if (loc.status === 'ok') return loc
+    if (loc.status === 'no-tab') { await get().alertBox(edufine.NO_SCREEN_MESSAGE); return null }
+    const i = await get().showDialog({
+      title: '에듀파인 입력',
+      message: `${edufine.NO_SCREEN_MESSAGE}\n\n품의등록 화면을 열어 둔 상태인데도 이 안내가 나오면 [화면 진단 파일 저장]을 눌러 만들어진 파일을 개발자에게 보내 주세요.`,
+      buttons: ['닫기', '화면 진단 파일 저장'],
+      cancelIndex: 0
+    })
+    if (i === 1) await get().edufineDiagnose()
+    return null
+  },
+  async edufineDiagnose() {
+    const res = await edufine.saveDiagnosis()
+    if (res.status === 'no-tab') { await get().alertBox(edufine.NO_SCREEN_MESSAGE); return }
+    get().toast(`화면 진단 파일 저장 완료 → 다운로드 폴더: ${res.fileName} (입력된 값은 담지 않고 화면 구조만 담습니다)`, 'ok', 8000)
+  },
+  async edufineReport(loc, steps) {
+    const failed = steps.some(s => !s.ok)
+    const i = await get().showDialog({
+      title: '에듀파인 입력 결과',
+      message: `${edufine.summarize(steps)}\n\n${failed
+        ? '입력되지 않은 항목은 에듀파인 화면에서 직접 입력해 주세요. 계속 안 되면 [화면 진단 파일 저장]으로 만든 파일을 개발자에게 보내 주세요.'
+        : '에듀파인 화면에서 내용을 확인한 뒤 저장해 주세요. (저장·결재요청은 자동으로 누르지 않습니다)'}`,
+      buttons: failed ? ['에듀파인 창 보기', '화면 진단 파일 저장', '닫기'] : ['에듀파인 창 보기', '닫기'],
+      cancelIndex: failed ? 2 : 1
+    })
+    if (i === 0) await edufine.focusEdufine(loc)
+    if (failed && i === 1) await get().edufineDiagnose()
+  },
+  async edufineDenied() {
+    await get().alertBox('K-에듀파인 접속 권한이 허용되지 않았습니다.\n\n[에듀파인 입력]을 다시 누르고 브라우저의 권한 요청 창에서 [허용]을 눌러 주세요.')
+  },
+  // 하단 [에듀파인 입력] — 현재 품목표(엑셀에 저장되는 내용과 같음)를 품의등록의 품목내역에 입력. Shift+클릭 = 화면 진단
+  async sendItemsToEdufine({ diagnose = false } = {}) {
+    const granted = edufine.requestEdufinePermission()
+    const { docs, roundMode } = get()
+    const rows = exportRows(docs, roundMode).map(r => ({ name: r.name, spec: r.spec, unit: r.unit, qty: r.qty, price: r.price }))
+    if (!(await granted)) return get().edufineDenied()
+    if (diagnose) return get().edufineDiagnose()
+    if (!rows.length) { get().toast('에듀파인에 입력할 품목이 없습니다', 'warn'); return }
+    const loc = await get().edufineLocate('items')
+    if (!loc) return
+    if (loc.found.existingRows > 0) {
+      const i = await get().showDialog({
+        title: '에듀파인 입력',
+        message: `품의등록 화면의 품목내역에 이미 ${loc.found.existingRows}행이 입력되어 있습니다.\n\n그 뒤에 ${rows.length}행을 추가할까요?`,
+        buttons: ['추가', '취소'],
+        cancelIndex: 1
+      })
+      if (i !== 0) return
+    }
+    const res = await edufine.fillItems(loc, rows)
+    await get().edufineReport(loc, res.steps.length ? res.steps : [{ ok: false, msg: '품목내역 표를 찾지 못했습니다' }])
+  },
+  // 품의 개요 창 [에듀파인 입력] — 제목·예산 선택·개요를 품의등록 화면에 입력
+  async sendOverviewToEdufine({ title = '', budget = null, overview = '', diagnose = false } = {}) {
+    const granted = edufine.requestEdufinePermission()
+    if (!(await granted)) return get().edufineDenied()
+    if (diagnose) return get().edufineDiagnose()
+    const loc = await get().edufineLocate('overview')
+    if (!loc) return
+    const res = await edufine.fillOverview(loc, { title, budget, overview })
+    await get().edufineReport(loc, res.steps.length ? res.steps : [{ ok: false, msg: '제목·개요 입력칸을 찾지 못했습니다' }])
   },
 
   // ---- 대화상자(exe의 alert-box / confirm-box / excel-load-confirm 대체) ----
@@ -546,14 +629,7 @@ export const useStore = create((set, get) => ({
 
   async doSaveExcelAs({ saveAs = false } = {}) {
     const { docs, roundMode, teacherName } = get()
-    const rows = docs.flatMap(d => d.rows.map(r => {
-      const price = r.isShipping ? (r.roundedPrice || 0) : roundUnitPrice(r.roundedPrice || 0, roundMode)
-      return {
-        name: r.name, spec: r.spec, unit: r.unit, qty: r.qty, price, isShipping: !!r.isShipping,
-        productUrl: r.productUrl || '', option: r.option || '', productKey: r.productKey || null,
-        mallName: d.mallName, rowId: r.key
-      }
-    }))
+    const rows = exportRows(docs, roundMode)
     if (!rows.length) { get().toast('저장할 품목이 없습니다', 'warn'); return null }
     const res = await platform.saveExcel(rows, { teacherName, saveAs })
     if (!res || res.canceled) return null

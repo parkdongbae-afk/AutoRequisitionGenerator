@@ -188,8 +188,8 @@ try {
     await sleep(250)
   }
   const manifest = await worker.evaluate(() => chrome.runtime.getManifest())
-  check('배포 manifest: host_permissions 없음 · optional_host_permissions = AI 3사(필수 권한 아님)', !prodManifest.host_permissions && JSON.stringify(prodManifest.optional_host_permissions) === JSON.stringify(['https://generativelanguage.googleapis.com/*', 'https://api.anthropic.com/*', 'https://api.openai.com/*']) && prodManifest.version === '2.0.0', { host: prodManifest.host_permissions, opt: prodManifest.optional_host_permissions })
-  check('manifest v2.0.0·권한(pageCapture, activeTab, scripting, storage, unlimitedStorage)', manifest.version === '2.0.0' && ['pageCapture', 'activeTab', 'scripting', 'storage', 'unlimitedStorage'].every(p => manifest.permissions.includes(p)) && !manifest.permissions.includes('bookmarks'), manifest.permissions)
+  check('배포 manifest: host_permissions 없음 · optional_host_permissions = AI 3사 + K-에듀파인 17곳(필수 권한 아님)', !prodManifest.host_permissions && JSON.stringify(prodManifest.optional_host_permissions.slice(0, 3)) === JSON.stringify(['https://generativelanguage.googleapis.com/*', 'https://api.anthropic.com/*', 'https://api.openai.com/*']) && prodManifest.optional_host_permissions.length === 20 && prodManifest.optional_host_permissions.slice(3).every(o => /^https:\/\/klef\.[a-z]{3}\.go\.kr\/\*$/.test(o)) && prodManifest.version === '2.1.1', { host: prodManifest.host_permissions, opt: prodManifest.optional_host_permissions })
+  check('manifest v2.1.1·권한(pageCapture, activeTab, scripting, storage, unlimitedStorage)', manifest.version === '2.1.1' && ['pageCapture', 'activeTab', 'scripting', 'storage', 'unlimitedStorage'].every(p => manifest.permissions.includes(p)) && !manifest.permissions.includes('bookmarks'), manifest.permissions)
 
   // ① 쇼핑몰 페이지 → SW 캡처 함수 직접 호출
   const shop = await browser.newPage()
